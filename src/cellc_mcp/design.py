@@ -17,9 +17,9 @@ class Pattern:
 DESIGN_PATTERNS: tuple[Pattern, ...] = (
     Pattern(
         id="addresses-not-const",
-        principle="Addresses are data, not compile-time constants.",
+        principle="No Address literal syntax — addresses are params/lock_args/witness.",
         do="Pass recipient as action param; in a `lock`, read from `lock_args`.",
-        dont="`const TREASURY: Address = 0x...` — Address is not a const literal.",
+        dont="`const TREASURY: Address = 0x...` — there is no address literal syntax.",
         good_snippet=(
             "module d::x\n"
             "resource Token has store, create, consume { amount: u64 }\n"
@@ -151,15 +151,19 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
         ),
         bad_snippet=(
             "module d::x\n"
-            "enum Status { Active, Paused }\n"
-            "resource Pool has store, create, replace { status: Status }\n"
-            "action bad_close(p_before: Pool) -> p_after: Pool {\n"
-            "  transition p_before -> p_after\n"
+            "enum OrderStatus { Open, Filled, Cancelled }\n"
+            "receipt Order has create, consume, replace { status: OrderStatus, amount: u64 }\n"
+            "flow Order.status {\n"
+            "  Open -> Filled;\n"
+            "}\n"
+            "action cancel_order(ord: Order) -> cancelled: Order {\n"
+            "  transition ord.status: Open -> cancelled.status: Cancelled\n"
             "  verification\n"
-            "    require p_after.status == Status::Closed, \"not closed\"\n"
+            "    consume ord\n"
+            "    create cancelled = Order { status: OrderStatus::Cancelled, amount: ord.amount }\n"
             "}"
         ),
-        bad_expect="unknown enum variant",
+        bad_expect="is not declared",
     ),
     Pattern(
         id="read-ref-authority",
@@ -174,6 +178,9 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
             "    require tok.amount >= cfg.threshold, \"below threshold\"\n"
             "    consume tok\n"
             "    create n = Token { amount: tok.amount } with_lock(to)\n"
+            "}\n"
+            "lock owner_lock(lock_args owner: Address) {\n"
+            "  verification require true\n"
             "}"
         ),
     ),
