@@ -35,6 +35,15 @@ def test_cellc_check_no_entry_action_param():
     assert "entry_action" not in sig.parameters
 
 
+def test_cellc_check_unreadable_path_returns_tool_error():
+    # A caller-supplied path that cannot be read raises OSError inside the
+    # runner; the tool must convert it to a tool_error dict, never propagate.
+    out = server.cellc_check(path="/no/such/file/at/all.cell")
+    assert out["tool_error"] is True
+    assert out["ok"] is False
+    assert out["exit_code"] == -1
+
+
 def test_cellc_metadata_calls_run_inspect():
     fake = CellcResult(exit_code=0, stdout="", stderr="", data={"compiler_version": "0.20.0-rc.2"})
     with mock.patch.object(server, "run_inspect", return_value=fake) as run:

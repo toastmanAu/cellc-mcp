@@ -23,7 +23,10 @@ def _guard_inputs(source: str | None, path: str | None) -> dict | None:
 def _run_or_error(fn, *args, **kwargs) -> CellcResult | dict:
     try:
         return fn(*args, **kwargs)
-    except CellcError as exc:
+    except (CellcError, ValueError, OSError) as exc:
+        # CellcError: binary missing/timeout. ValueError: source/path guard.
+        # OSError: a caller-supplied `path` that cannot be read. None of these
+        # may escape to the MCP layer — convert to the standard tool_error dict.
         return {"ok": False, "tool_error": True, "exit_code": -1, "stderr": str(exc)}
 
 

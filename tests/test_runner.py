@@ -62,13 +62,19 @@ def test_run_check_non_json_stdout_leaves_data_none(monkeypatch):
 
 def test_run_check_timeout_raises(monkeypatch):
     monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
+    captured = {}
 
-    def _raise(*a, **k):
+    def _raise(*a, **kwargs):
+        captured["cwd"] = kwargs.get("cwd")
         raise subprocess.TimeoutExpired(cmd="cellc", timeout=1)
 
     with mock.patch.object(runner.subprocess, "run", _raise):
         with pytest.raises(runner.CellcTimeout):
             runner.run_check(source="x", timeout=1)
+
+    # the synthesized package dir is cleaned up even when the call times out
+    assert captured["cwd"] is not None
+    assert not os.path.exists(captured["cwd"])
 
 
 def test_run_check_requires_exactly_one_input():
@@ -100,6 +106,8 @@ def test_run_inspect_builds_argv_no_json(monkeypatch):
     assert "ckb" in argv
     assert "--json" not in argv
     assert result.data == {"metadata_schema_version": 43}
+    # the isolated input dir is cleaned up after the call
+    assert not os.path.exists(os.path.dirname(argv[2]))
 
 
 def test_run_inspect_constraints_no_json(monkeypatch):
