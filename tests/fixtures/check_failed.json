@@ -1,0 +1,20 @@
+{
+  "status": "failed",
+  "diagnostic_count": 6,
+  "error_count": 6,
+  "warning_count": 0,
+  "diagnostics": [
+    {"message": "mint overflow", "severity": "error", "code": "E0014",
+     "file": "t.cell", "span": {"line": 12, "column": 5, "start": 100, "end": 110}, "range": null},
+    {"message": "exceeds max supply", "severity": "error", "code": "E0014",
+     "file": "t.cell", "span": {"line": 13, "column": 5, "start": 120, "end": 130}, "range": null},
+    {"message": "symbol mismatch", "severity": "error", "code": "E0021",
+     "file": "t.cell", "span": {"line": 20, "column": 9, "start": 200, "end": 210}, "range": null},
+    {"message": "unknown resource", "severity": "error", "code": "E0007",
+     "file": "t.cell", "span": {"line": 24, "column": 1, "start": 240, "end": 250}, "range": null},
+    {"message": "missing transition", "severity": "error", "code": "E0030",
+     "file": "t.cell", "span": {"line": 28, "column": 3, "start": 280, "end": 290}, "range": null},
+    {"message": "type error", "severity": "error", "code": "E0009",
+     "file": "t.cell", "span": {"line": 31, "column": 7, "start": 310, "end": 320}, "range": null}
+  ]
+}
