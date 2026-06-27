@@ -45,30 +45,92 @@ def _default_timeout() -> float:
     return float(os.environ.get("CELLC_TIMEOUT", "30"))
 
 
-def run_cellc(
-    subcommand: str,
+def _parse_result(completed: subprocess.CompletedProcess) -> CellcResult:
+    try:
+        data = json.loads(completed.stdout)
+        if not isinstance(data, dict):
+            data = None
+    except (json.JSONDecodeError, ValueError):
+        data = None
+    return CellcResult(
+        exit_code=completed.returncode,
+        stdout=completed.stdout,
+        stderr=completed.stderr,
+        data=data,
+    )
+
+
+def run_check(
     *,
     source: str | None = None,
     path: str | None = None,
-    extra_args: list[str] | None = None,
+    target_profile: str | None = "ckb",
     timeout: float | None = None,
 ) -> CellcResult:
+    """Type-check a contract as a package. Exactly one of source/path required."""
     if (source is None) == (path is None):
         raise ValueError("exactly one of 'source' or 'path' must be provided")
     binary = find_cellc()
     timeout = timeout if timeout is not None else _default_timeout()
-    tmp: str | None = None
+    profile = target_profile or "ckb"
+    tmp_dir: str | None = None
     try:
+        tmp_dir = tempfile.mkdtemp()
+        with open(os.path.join(tmp_dir, "Cell.toml"), "w", encoding="utf-8") as f:
+            f.write('[package]\nname = "probe"\nversion = "0.1.0"\n')
+        src_dir = os.path.join(tmp_dir, "src")
+        os.makedirs(src_dir)
         if source is not None:
-            handle = tempfile.NamedTemporaryFile(
-                mode="w", suffix=".cell", delete=False, encoding="utf-8"
-            )
-            handle.write(source)
-            handle.close()
-            target = tmp = handle.name
+            content = source
         else:
-            target = path  # type: ignore[assignment]
-        argv = [binary, subcommand, target, *(extra_args or []), "--json"]
+            with open(path, encoding="utf-8") as f:  # type: ignore[arg-type]
+                content = f.read()
+        with open(os.path.join(src_dir, "main.cell"), "w", encoding="utf-8") as f:
+            f.write(content)
+        argv = [binary, "check", "--target-profile", profile, "--json"]
+        try:
+            completed = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                cwd=tmp_dir,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise CellcTimeout(f"cellc check timed out after {timeout}s") from exc
+        return _parse_result(completed)
+    finally:
+        if tmp_dir is not None:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def run_inspect(
+    subcommand: str,
+    *,
+    source: str | None = None,
+    path: str | None = None,
+    target_profile: str | None = "ckb",
+    timeout: float | None = None,
+) -> CellcResult:
+    """Run metadata or constraints on a single file in an isolated temp dir.
+    Exactly one of source/path required. NO --json (rejected by cellc)."""
+    if (source is None) == (path is None):
+        raise ValueError("exactly one of 'source' or 'path' must be provided")
+    binary = find_cellc()
+    timeout = timeout if timeout is not None else _default_timeout()
+    profile = target_profile or "ckb"
+    tmp_dir: str | None = None
+    try:
+        tmp_dir = tempfile.mkdtemp()
+        if source is not None:
+            content = source
+        else:
+            with open(path, encoding="utf-8") as f:  # type: ignore[arg-type]
+                content = f.read()
+        file_path = os.path.join(tmp_dir, "main.cell")
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        argv = [binary, subcommand, file_path, "--target-profile", profile]
         try:
             completed = subprocess.run(
                 argv,
@@ -78,21 +140,28 @@ def run_cellc(
             )
         except subprocess.TimeoutExpired as exc:
             raise CellcTimeout(f"cellc {subcommand} timed out after {timeout}s") from exc
-        try:
-            data = json.loads(completed.stdout)
-            if not isinstance(data, dict):
-                data = None
-        except (json.JSONDecodeError, ValueError):
-            data = None
-        return CellcResult(
-            exit_code=completed.returncode,
-            stdout=completed.stdout,
-            stderr=completed.stderr,
-            data=data,
-        )
+        return _parse_result(completed)
     finally:
-        if tmp is not None:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+        if tmp_dir is not None:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def run_explain(
+    code: str,
+    *,
+    timeout: float | None = None,
+) -> CellcResult:
+    """Explain a CellScript error code. No temp files needed."""
+    binary = find_cellc()
+    timeout = timeout if timeout is not None else _default_timeout()
+    argv = [binary, "explain", code, "--json"]
+    try:
+        completed = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CellcTimeout(f"cellc explain timed out after {timeout}s") from exc
+    return _parse_result(completed)

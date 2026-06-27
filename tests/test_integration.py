@@ -32,3 +32,16 @@ def test_check_bad_contract_reports_diagnostics():
     assert out["ok"] is False
     assert out["error_count"] >= 1
     assert out["diagnostics"]
+
+
+@pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
+def test_metadata_good_contract():
+    out = server.cellc_metadata(source=_GOOD, target_profile="ckb")
+    assert "compiler_version" in out
+
+
+@pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
+def test_explain_e0014():
+    out = server.cellc_explain(code="E0014")
+    assert isinstance(out, dict)
+    assert out.get("ecode") == "E0014"

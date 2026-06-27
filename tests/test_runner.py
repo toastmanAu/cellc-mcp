@@ -1,3 +1,4 @@
+import os
 import subprocess
 from unittest import mock
 
@@ -5,6 +6,8 @@ import pytest
 
 from cellc_mcp import runner
 
+
+# --- find_cellc (unchanged) ---
 
 def test_find_cellc_prefers_env(monkeypatch, tmp_path):
     fake = tmp_path / "cellc"
@@ -20,29 +23,44 @@ def test_find_cellc_missing_raises(monkeypatch):
         runner.find_cellc()
 
 
-def test_run_cellc_parses_json(monkeypatch):
+# --- run_check ---
+
+def test_run_check_builds_package_and_argv(monkeypatch):
     monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
-    completed = subprocess.CompletedProcess(
-        args=[], returncode=1, stdout='{"status": "failed"}', stderr=""
-    )
-    with mock.patch.object(runner.subprocess, "run", return_value=completed):
-        result = runner.run_cellc("check", source="module x", timeout=5)
-    assert result.exit_code == 1
-    assert result.data == {"status": "failed"}
+    captured = {}
+
+    def _fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        captured["cwd"] = kwargs.get("cwd")
+        cwd = kwargs.get("cwd")
+        # Package files must exist at call time
+        assert cwd is not None
+        assert os.path.isfile(os.path.join(cwd, "Cell.toml"))
+        assert os.path.isfile(os.path.join(cwd, "src", "main.cell"))
+        return subprocess.CompletedProcess(args=argv, returncode=0, stdout='{"status":"ok"}', stderr="")
+
+    with mock.patch.object(runner.subprocess, "run", _fake_run):
+        result = runner.run_check(source="module probe::x", timeout=5)
+
+    assert captured["argv"] == ["/bin/cellc", "check", "--target-profile", "ckb", "--json"]
+    # Temp dir cleaned up after call
+    assert not os.path.exists(captured["cwd"])
+    assert result.data == {"status": "ok"}
+    assert result.exit_code == 0
 
 
-def test_run_cellc_non_json_leaves_data_none(monkeypatch):
+def test_run_check_non_json_stdout_leaves_data_none(monkeypatch):
     monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
     completed = subprocess.CompletedProcess(
         args=[], returncode=101, stdout="thread panicked", stderr="boom"
     )
     with mock.patch.object(runner.subprocess, "run", return_value=completed):
-        result = runner.run_cellc("check", source="x", timeout=5)
+        result = runner.run_check(source="x", timeout=5)
     assert result.data is None
     assert result.exit_code == 101
 
 
-def test_run_cellc_timeout_raises(monkeypatch):
+def test_run_check_timeout_raises(monkeypatch):
     monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
 
     def _raise(*a, **k):
@@ -50,4 +68,104 @@ def test_run_cellc_timeout_raises(monkeypatch):
 
     with mock.patch.object(runner.subprocess, "run", _raise):
         with pytest.raises(runner.CellcTimeout):
-            runner.run_cellc("check", source="x", timeout=1)
+            runner.run_check(source="x", timeout=1)
+
+
+def test_run_check_requires_exactly_one_input():
+    with pytest.raises(ValueError):
+        runner.run_check()
+    with pytest.raises(ValueError):
+        runner.run_check(source="x", path="/some/file")
+
+
+# --- run_inspect ---
+
+def test_run_inspect_builds_argv_no_json(monkeypatch):
+    monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
+    captured = {}
+
+    def _fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        return subprocess.CompletedProcess(
+            args=argv, returncode=0, stdout='{"metadata_schema_version": 43}', stderr=""
+        )
+
+    with mock.patch.object(runner.subprocess, "run", _fake_run):
+        result = runner.run_inspect("metadata", source="module probe::x", timeout=5)
+
+    argv = captured["argv"]
+    assert argv[1] == "metadata"
+    assert argv[2].endswith("/main.cell")
+    assert "--target-profile" in argv
+    assert "ckb" in argv
+    assert "--json" not in argv
+    assert result.data == {"metadata_schema_version": 43}
+
+
+def test_run_inspect_constraints_no_json(monkeypatch):
+    monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
+    captured = {}
+
+    def _fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        return subprocess.CompletedProcess(args=argv, returncode=0, stdout='{"target_profile":"ckb"}', stderr="")
+
+    with mock.patch.object(runner.subprocess, "run", _fake_run):
+        runner.run_inspect("constraints", source="module probe::x", timeout=5)
+
+    assert captured["argv"][1] == "constraints"
+    assert "--json" not in captured["argv"]
+
+
+def test_run_inspect_timeout_raises(monkeypatch):
+    monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
+
+    def _raise(*a, **k):
+        raise subprocess.TimeoutExpired(cmd="cellc", timeout=1)
+
+    with mock.patch.object(runner.subprocess, "run", _raise):
+        with pytest.raises(runner.CellcTimeout):
+            runner.run_inspect("metadata", source="x", timeout=1)
+
+
+def test_run_inspect_requires_exactly_one_input():
+    with pytest.raises(ValueError):
+        runner.run_inspect("metadata")
+    with pytest.raises(ValueError):
+        runner.run_inspect("metadata", source="x", path="/some/file")
+
+
+# --- run_explain ---
+
+def test_run_explain_builds_argv(monkeypatch):
+    monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
+    captured = {}
+
+    def _fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        return subprocess.CompletedProcess(args=argv, returncode=0, stdout='{"ecode":"E0014"}', stderr="")
+
+    with mock.patch.object(runner.subprocess, "run", _fake_run):
+        result = runner.run_explain("E0014", timeout=5)
+
+    assert captured["argv"] == ["/bin/cellc", "explain", "E0014", "--json"]
+    assert result.data == {"ecode": "E0014"}
+
+
+def test_run_explain_non_json_leaves_data_none(monkeypatch):
+    monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
+    completed = subprocess.CompletedProcess(args=[], returncode=1, stdout="not json", stderr="")
+    with mock.patch.object(runner.subprocess, "run", return_value=completed):
+        result = runner.run_explain("E9999", timeout=5)
+    assert result.data is None
+
+
+def test_run_explain_timeout_raises(monkeypatch):
+    monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
+
+    def _raise(*a, **k):
+        raise subprocess.TimeoutExpired(cmd="cellc", timeout=1)
+
+    with mock.patch.object(runner.subprocess, "run", _raise):
+        with pytest.raises(runner.CellcTimeout):
+            runner.run_explain("E0014", timeout=1)

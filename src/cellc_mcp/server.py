@@ -4,18 +4,9 @@ from mcp.server.fastmcp import FastMCP
 
 from . import format as fmt
 from . import reference
-from .runner import CellcError, CellcResult, run_cellc
+from .runner import CellcError, CellcResult, run_check, run_explain, run_inspect
 
 mcp = FastMCP("cellc-mcp")
-
-
-def _profile_args(target_profile: str | None, entry_action: str | None) -> list[str]:
-    args: list[str] = []
-    if target_profile:
-        args += ["--target-profile", target_profile]
-    if entry_action:
-        args += ["--entry-action", entry_action]
-    return args
 
 
 def _guard_inputs(source: str | None, path: str | None) -> dict | None:
@@ -29,9 +20,9 @@ def _guard_inputs(source: str | None, path: str | None) -> dict | None:
     return None
 
 
-def _run_or_error(subcommand, *, source, path, extra_args) -> CellcResult | dict:
+def _run_or_error(fn, *args, **kwargs) -> CellcResult | dict:
     try:
-        return run_cellc(subcommand, source=source, path=path, extra_args=extra_args)
+        return fn(*args, **kwargs)
     except CellcError as exc:
         return {"ok": False, "tool_error": True, "exit_code": -1, "stderr": str(exc)}
 
@@ -41,7 +32,6 @@ def cellc_check(
     source: str | None = None,
     path: str | None = None,
     target_profile: str | None = None,
-    entry_action: str | None = None,
     full: bool = False,
 ) -> dict:
     """Type-check a CellScript contract. Returns ok + diagnostics (terse, max 5; full=true for all)."""
@@ -49,8 +39,7 @@ def cellc_check(
     if guard:
         return guard
     result = _run_or_error(
-        "check", source=source, path=path,
-        extra_args=_profile_args(target_profile, entry_action),
+        run_check, source=source, path=path, target_profile=target_profile or "ckb"
     )
     if isinstance(result, dict):
         return result
@@ -60,7 +49,7 @@ def cellc_check(
 @mcp.tool()
 def cellc_explain(code: str) -> dict:
     """Explain a CellScript error code (e.g. E0014) with description and fix hint."""
-    result = _run_or_error("explain", source=None, path=code, extra_args=None)
+    result = _run_or_error(run_explain, code)
     if isinstance(result, dict):
         return result
     return result.data if result.data is not None else fmt.tool_error(result)
@@ -78,8 +67,7 @@ def cellc_metadata(
     if guard:
         return guard
     result = _run_or_error(
-        "metadata", source=source, path=path,
-        extra_args=_profile_args(target_profile, None),
+        run_inspect, "metadata", source=source, path=path, target_profile=target_profile or "ckb"
     )
     if isinstance(result, dict):
         return result
@@ -98,8 +86,7 @@ def cellc_constraints(
     if guard:
         return guard
     result = _run_or_error(
-        "constraints", source=source, path=path,
-        extra_args=_profile_args(target_profile, None),
+        run_inspect, "constraints", source=source, path=path, target_profile=target_profile or "ckb"
     )
     if isinstance(result, dict):
         return result
