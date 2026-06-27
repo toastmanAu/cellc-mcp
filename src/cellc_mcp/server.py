@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from mcp.server.fastmcp import FastMCP
 
+from . import design
 from . import format as fmt
 from . import reference
 from .runner import CellcError, CellcResult, run_check, run_explain, run_inspect
@@ -100,6 +101,14 @@ def cellc_constraints(
 def cellc_language_reference() -> str:
     """The full CellScript language surface (keywords, effects, worked example)."""
     return reference.language_reference()
+
+
+@mcp.tool()
+def cellc_design_notes() -> str:
+    """CKB Cell-model design rules (modeling decisions the compiler can't teach):
+    when to use const vs fields, resource vs receipt, value conservation, authority
+    cells, time-as-data, etc. Complements cellc_language_reference (grammar)."""
+    return design.design_notes()
 
 
 @mcp.tool()

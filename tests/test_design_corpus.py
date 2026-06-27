@@ -1,4 +1,10 @@
+import os
+import shutil
+
+import pytest
+
 from cellc_mcp import design
+from cellc_mcp import server
 
 
 def test_pattern_set_well_formed():
@@ -29,3 +35,24 @@ def test_design_notes_excludes_snippets():
     for p in design.DESIGN_PATTERNS:
         if p.good_snippet:
             assert p.good_snippet not in text
+
+
+def test_server_exposes_design_notes():
+    assert server.cellc_design_notes() == design.design_notes()
+
+
+_HAS_CELLC = bool(os.environ.get("CELLC_BIN") or shutil.which("cellc"))
+
+
+@pytest.mark.needs_cellc
+@pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
+def test_every_snippet_matches_its_declaration():
+    for p in design.DESIGN_PATTERNS:
+        if p.good_snippet:
+            r = server.cellc_check(source=p.good_snippet)
+            assert r.get("ok"), (p.id, "good_snippet must compile", r.get("diagnostics"))
+        if p.bad_snippet:
+            r = server.cellc_check(source=p.bad_snippet)
+            assert not r.get("ok"), (p.id, "bad_snippet must fail")
+            msg = (r.get("diagnostics") or [{}])[0].get("message", "")
+            assert p.bad_expect in msg, (p.id, "expected", p.bad_expect, "got", msg)
