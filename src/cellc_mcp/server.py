@@ -113,9 +113,12 @@ def cellc_language_reference() -> str:
 
 
 @mcp.tool()
-def cellc_list_examples() -> list[dict]:
+def cellc_list_examples() -> list[dict] | dict:
     """List bundled example .cell contracts with one-line summaries."""
-    return reference.list_examples()
+    try:
+        return reference.list_examples()
+    except Exception as exc:
+        return {"ok": False, "tool_error": True, "exit_code": -1, "stderr": str(exc)}
 
 
 @mcp.tool()
@@ -124,7 +127,7 @@ def cellc_get_example(name: str) -> dict:
     try:
         return {"name": name, "source": reference.get_example(name)}
     except (ValueError, FileNotFoundError) as exc:
-        return {"tool_error": True, "stderr": str(exc)}
+        return {"ok": False, "tool_error": True, "exit_code": -1, "stderr": str(exc)}
 
 
 def main() -> None:

@@ -36,3 +36,12 @@ def test_cellc_check_requires_one_input():
 
 def test_language_reference_tool():
     assert "resource" in server.cellc_language_reference()
+
+
+def test_cellc_get_example_error_has_full_shape():
+    # "../bad" triggers the ValueError path in get_example (invalid name regex)
+    out = server.cellc_get_example(name="../bad")
+    assert out["ok"] is False
+    assert out["tool_error"] is True
+    assert out["exit_code"] == -1
+    assert "stderr" in out

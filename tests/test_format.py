@@ -60,3 +60,35 @@ def test_metadata_full_returns_raw():
     data = {"resources": [1, 2], "nested": {"a": 1}}
     out = fmt.summarize_metadata(_result(data), full=True)
     assert out == data
+
+
+def test_metadata_summary_names_for_list_of_dicts():
+    data = {
+        "resources": [{"name": "Token", "foo": 1}, {"name": "Auth", "bar": 2}],
+    }
+    out = fmt.summarize_metadata(_result(data))
+    assert out["resources_count"] == 2
+    assert out["resources_names"] == ["Token", "Auth"]
+
+
+def test_metadata_summary_scalars_list_has_no_names():
+    data = {"tags": [1, 2]}
+    out = fmt.summarize_metadata(_result(data))
+    assert out["tags_count"] == 2
+    assert "tags_names" not in out
+
+
+def test_metadata_summary_names_uses_code_fallback():
+    data = {
+        "effects": [{"code": "TRANSFER"}, {"code": "MINT"}],
+    }
+    out = fmt.summarize_metadata(_result(data))
+    assert out["effects_names"] == ["TRANSFER", "MINT"]
+
+
+def test_metadata_summary_names_capped_at_ten():
+    items = [{"name": f"R{i}"} for i in range(15)]
+    data = {"resources": items}
+    out = fmt.summarize_metadata(_result(data))
+    assert out["resources_count"] == 15
+    assert len(out["resources_names"]) == 10

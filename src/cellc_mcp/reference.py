@@ -61,7 +61,7 @@ def list_examples() -> list[dict]:
     for cell in sorted(directory.glob("*.cell")):
         first = ""
         try:
-            with cell.open() as handle:
+            with cell.open(encoding="utf-8") as handle:
                 for line in handle:
                     if line.strip():
                         first = line.strip()
@@ -78,4 +78,4 @@ def get_example(name: str) -> str:
     target = examples_dir() / f"{name}.cell"
     if not target.is_file():
         raise FileNotFoundError(f"no example named {name!r}")
-    return target.read_text()
+    return target.read_text(encoding="utf-8")

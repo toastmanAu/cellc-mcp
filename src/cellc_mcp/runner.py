@@ -61,7 +61,7 @@ def run_cellc(
     try:
         if source is not None:
             handle = tempfile.NamedTemporaryFile(
-                mode="w", suffix=".cell", delete=False
+                mode="w", suffix=".cell", delete=False, encoding="utf-8"
             )
             handle.write(source)
             handle.close()

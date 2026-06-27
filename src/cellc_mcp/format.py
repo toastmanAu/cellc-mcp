@@ -43,12 +43,33 @@ def summarize_check(result: CellcResult, *, full: bool = False) -> dict:
     }
 
 
+_NAMES_CAP = 10
+
+
+def _extract_name(item: object) -> str | None:
+    """Return the identifying field from a dict element, or None."""
+    if not isinstance(item, dict):
+        return None
+    name = item.get("name")
+    if name is not None:
+        return str(name)
+    code = item.get("code")
+    if code is not None:
+        return str(code)
+    return None
+
+
 def _generic_summary(data: dict) -> dict:
-    """Top-level scalars kept; arrays reduced to <key>_count; objects to <key>_keys."""
+    """Top-level scalars kept; arrays reduced to <key>_count (+ <key>_names for
+    lists of dicts that have a 'name' or 'code' field, capped at 10); dicts to
+    <key>_keys."""
     out: dict = {}
     for key, value in data.items():
         if isinstance(value, list):
             out[f"{key}_count"] = len(value)
+            names = [n for item in value[:_NAMES_CAP] if (n := _extract_name(item)) is not None]
+            if names:
+                out[f"{key}_names"] = names
         elif isinstance(value, dict):
             out[f"{key}_keys"] = sorted(value.keys())
         else:
