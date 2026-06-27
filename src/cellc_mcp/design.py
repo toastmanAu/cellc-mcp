@@ -18,7 +18,7 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     Pattern(
         id="addresses-not-const",
         principle="Addresses are data, not compile-time constants.",
-        do="Pass recipient as action param or `lock_args`; store as a resource field.",
+        do="Pass recipient as action param; in a `lock`, read from `lock_args`.",
         dont="`const TREASURY: Address = 0x...` — Address is not a const literal.",
         good_snippet=(
             "module d::x\n"
@@ -38,8 +38,8 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     ),
     Pattern(
         id="const-scalars-only",
-        principle="`const` is for compile-time scalars: caps, rates, periods.",
-        do="`const MAX_SUPPLY: u64 = 10000` — declare limits; compare with `require`.",
+        principle="`const` is for scalars: caps, rates, periods.",
+        do="`const MAX_SUPPLY: u64 = 10000`; compare with `require`.",
         dont="Don't put addresses, deadlines, or per-instance state in a const.",
         good_snippet=(
             "module d::x\n"
@@ -49,11 +49,8 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     ),
     Pattern(
         id="resource-receipt-struct-enum",
-        principle="Choose the right type: resource, receipt, struct, or enum.",
-        do=(
-            "`resource` = persistent asset; `receipt` = ephemeral proof-of-action; "
-            "`struct` = grouped data; `enum` = discrete state."
-        ),
+        principle="Pick the right type: resource, receipt, struct, enum.",
+        do="`resource`=asset, `receipt`=ephemeral, `struct`=data, `enum`=state.",
         good_snippet=(
             "module d::x\n"
             "enum Status { Active, Closed }\n"
@@ -69,7 +66,7 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     ),
     Pattern(
         id="with-lock-owner",
-        principle="Set ownership at creation with `with_lock(addr)` — never hard-code it.",
+        principle="Set ownership with `with_lock(addr)`; never hard-code it.",
         do="`create tok = Token { amount } with_lock(to)` — `to` is an action param.",
         good_snippet=(
             "module d::x\n"
@@ -83,11 +80,8 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     ),
     Pattern(
         id="value-conservation",
-        principle="Conserve value: sum(outputs.amount) must equal sum(inputs.amount).",
-        do=(
-            "Compute `remainder = input.amount - sent`; create a change cell. "
-            "Compiler won't catch math errors — conserve explicitly."
-        ),
+        principle="Conserve: sum(outputs.amount) == sum(inputs.amount).",
+        do="Compute remainder; create a change cell — math errors are silent.",
         good_snippet=(
             "module d::x\n"
             "resource Token has store, create, consume { amount: u64 }\n"
@@ -103,8 +97,8 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     ),
     Pattern(
         id="supply-cap-authority",
-        principle="Control minting with an on-chain MintAuthority resource, not a const alone.",
-        do="Track `minted: u64` in the authority cell; `require auth.minted + amount <= auth.max_supply`.",
+        principle="Gate minting via MintAuthority, not a const alone.",
+        do="Track `minted: u64`; require minted + amount <= max_supply.",
         good_snippet=(
             "module d::x\n"
             "const HARD_CAP: u64 = 21000000\n"
@@ -124,10 +118,7 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     Pattern(
         id="time-as-field",
         principle="Deadlines and timepoints are resource fields, not consts.",
-        do=(
-            "Store `expires_at: u64` in the resource; "
-            "pass `current_time: u64` as action param. Never const a block height."
-        ),
+        do="Store `expires_at: u64`; pass `current_time: u64` as param.",
         good_snippet=(
             "module d::x\n"
             "resource Offer has store, create, consume { buyer: Address, price: u64, expires_at: u64 }\n"
@@ -140,12 +131,8 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     ),
     Pattern(
         id="enum-state-machine",
-        principle="Use `enum` + `flow` for typed, compiler-validated state transitions.",
-        do=(
-            "`flow Order.status { Open -> Filled; Open -> Cancelled; }` + "
-            "`transition ord.status: Open -> filled.status: Filled`. "
-            "Unknown variants → compile error."
-        ),
+        principle="Use `enum` + `flow` for compiler-validated state transitions.",
+        do="Declare `flow T.f { A -> B; }` and `transition x.f: A -> y.f: B`.",
         good_snippet=(
             "module d::x\n"
             "enum OrderStatus { Open, Filled, Cancelled }\n"
@@ -176,11 +163,8 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     ),
     Pattern(
         id="read-ref-authority",
-        principle="Read config/authority cells with `read` + `read_ref` — don't consume them.",
-        do=(
-            "Add `read_ref` capability; declare `read cfg: Config` in the action. "
-            "In locks, use `lock_args owner: Address` for the lock-script arg."
-        ),
+        principle="Read shared cells via `read_ref`; never consume them.",
+        do="Add `read_ref`; declare `read cfg: Config`; locks use `lock_args`.",
         good_snippet=(
             "module d::x\n"
             "resource Config has store, create, read_ref { threshold: u64 }\n"
@@ -195,8 +179,8 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     ),
     Pattern(
         id="multisig-threshold",
-        principle="Store the signing threshold inside the wallet resource, not as a module const.",
-        do="`threshold: u8` in the wallet resource; `require sigs.len() >= wallet.threshold as usize`.",
+        principle="Store the threshold in the wallet resource, not as a const.",
+        do="Store `threshold: u8`; require sigs.len() >= wallet.threshold.",
         good_snippet=(
             "module d::x\n"
             "resource Wallet has store, create, replace { signers: Vec<Address>, threshold: u8, nonce: u64 }\n"
@@ -210,11 +194,8 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     ),
     Pattern(
         id="no-account-balances",
-        principle="CKB has no global account balances — every asset is an individual cell (resource).",
-        do=(
-            "Each `Token` resource IS the cell. "
-            "Transfer = consume input, create output `with_lock(to)`. No global balance mappings."
-        ),
+        principle="CKB has no global balances — every asset is a cell.",
+        do="Consume input, create output `with_lock(to)`. No global maps.",
         good_snippet=(
             "module d::x\n"
             "resource Token has store, create, consume { amount: u64, symbol: [u8; 8] }\n"
@@ -230,11 +211,8 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     ),
     Pattern(
         id="named-output-transitions",
-        principle="Use `transition before -> after` to bind input and output as named slots.",
-        do=(
-            "`action update(x: R) -> y: R { transition x -> y ... require y.field == ... }` — "
-            "`y` is the output slot. Without `transition`, unclosed linear resources are rejected."
-        ),
+        principle="`transition x -> y` links input to a named output.",
+        do="`transition x -> y` — `y` is the named output slot.",
         good_snippet=(
             "module d::x\n"
             "resource Counter has store, create, replace { count: u64 }\n"
@@ -262,6 +240,4 @@ def design_notes() -> str:
     for p in DESIGN_PATTERNS:
         lines.append(f"- {p.principle}")
         lines.append(f"    do: {p.do}")
-        if p.dont:
-            lines.append(f"    avoid: {p.dont}")
     return "\n".join(lines)

@@ -15,7 +15,7 @@ def test_pattern_set_well_formed():
 def test_design_notes_renders_core_rules():
     text = design.design_notes()
     assert text.strip()
-    assert len(text) < 2500                    # stays compact for the system prompt
+    assert len(text) < 1844                    # stays compact for the system prompt
     low = text.lower()
     # the rules that fix the observed mistakes must be present
     assert "lock_args" in low
