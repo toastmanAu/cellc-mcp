@@ -1,0 +1,34 @@
+import os
+import shutil
+
+import pytest
+
+from cellc_mcp import server
+
+pytestmark = pytest.mark.needs_cellc
+
+_HAS_CELLC = bool(os.environ.get("CELLC_BIN") or shutil.which("cellc"))
+_GOOD = """\
+module demo::token
+resource Token has store, create, consume, replace { amount: u64, symbol: [u8; 8] }
+action transfer_token(token: Token, to: Address) -> next_token: Token {
+    verification
+        consume token
+        create next_token = Token { amount: token.amount, symbol: token.symbol } with_lock(to)
+}
+"""
+_BAD = "module demo::broken\nresource Token has store { amount: u64\n"  # missing brace
+
+
+@pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
+def test_check_good_contract():
+    out = server.cellc_check(source=_GOOD, target_profile="ckb")
+    assert out["ok"] is True
+
+
+@pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
+def test_check_bad_contract_reports_diagnostics():
+    out = server.cellc_check(source=_BAD, target_profile="ckb")
+    assert out["ok"] is False
+    assert out["error_count"] >= 1
+    assert out["diagnostics"]
