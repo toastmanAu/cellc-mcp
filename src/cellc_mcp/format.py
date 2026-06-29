@@ -87,3 +87,9 @@ def summarize_constraints(result: CellcResult, *, full: bool = False) -> dict:
     if result.data is None:
         return tool_error(result)
     return result.data if full else _generic_summary(result.data)
+
+
+def summarize_certify(result: CellcResult, *, full: bool = False) -> dict:
+    if result.data is None:
+        return tool_error(result)
+    return result.data if full else _generic_summary(result.data)

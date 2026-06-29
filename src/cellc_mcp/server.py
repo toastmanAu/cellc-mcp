@@ -5,7 +5,14 @@ from mcp.server.fastmcp import FastMCP
 from . import design
 from . import format as fmt
 from . import reference
-from .runner import CellcError, CellcResult, run_check, run_explain, run_inspect
+from .runner import (
+    CellcError,
+    CellcResult,
+    run_certify,
+    run_check,
+    run_explain,
+    run_inspect,
+)
 
 mcp = FastMCP("cellc-mcp")
 
@@ -95,6 +102,35 @@ def cellc_constraints(
     if isinstance(result, dict):
         return result
     return fmt.summarize_constraints(result, full=full)
+
+
+@mcp.tool()
+def cellc_certify(
+    plugin: str = "novaseal-profile-v0",
+    cwd: str | None = None,
+    repo_root: str | None = None,
+    report: str | None = None,
+    require_production: bool = False,
+    full: bool = False,
+) -> dict:
+    """Run a compiler-hosted certification plugin (currently novaseal-profile-v0).
+
+    Repo-level, NOT a single-file probe: `cwd` must be a directory containing the
+    profile package (e.g. proposals/novaseal/...). `repo_root` supplies Rust
+    certification evidence; `report` verifies an existing report instead of
+    regenerating; `require_production` demands external production attestations.
+    Summary by default (full=true for the whole report)."""
+    result = _run_or_error(
+        run_certify,
+        plugin=plugin,
+        cwd=cwd,
+        repo_root=repo_root,
+        report=report,
+        require_production=require_production,
+    )
+    if isinstance(result, dict):
+        return result
+    return fmt.summarize_certify(result, full=full)
 
 
 @mcp.tool()

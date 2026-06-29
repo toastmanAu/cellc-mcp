@@ -177,3 +177,46 @@ def test_run_explain_timeout_raises(monkeypatch):
     with mock.patch.object(runner.subprocess, "run", _raise):
         with pytest.raises(runner.CellcTimeout):
             runner.run_explain("E0014", timeout=1)
+
+
+# --- run_certify (repo-level certification plugin; v0.20.0) ---
+
+def test_run_certify_builds_argv(monkeypatch):
+    monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
+    captured = {}
+
+    def _fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        captured["cwd"] = kwargs.get("cwd")
+        return subprocess.CompletedProcess(
+            args=argv, returncode=0, stdout='{"status":"passed"}', stderr=""
+        )
+
+    with mock.patch.object(runner.subprocess, "run", _fake_run):
+        result = runner.run_certify(
+            plugin="novaseal-profile-v0", cwd="/repo", repo_root="/repo",
+            require_production=True, timeout=5,
+        )
+
+    assert captured["argv"] == [
+        "/bin/cellc", "certify", "--plugin", "novaseal-profile-v0", "--json",
+        "--repo-root", "/repo", "--require-production",
+    ]
+    assert captured["cwd"] == "/repo"
+    assert result.data == {"status": "passed"}
+
+
+def test_run_certify_report_mode_omits_require_production(monkeypatch):
+    monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
+    captured = {}
+
+    def _fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        return subprocess.CompletedProcess(args=argv, returncode=0, stdout="{}", stderr="")
+
+    with mock.patch.object(runner.subprocess, "run", _fake_run):
+        runner.run_certify(report="/tmp/r.json", timeout=5)
+
+    assert "--report" in captured["argv"]
+    assert "/tmp/r.json" in captured["argv"]
+    assert "--require-production" not in captured["argv"]

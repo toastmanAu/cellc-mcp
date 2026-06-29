@@ -146,6 +146,42 @@ def run_inspect(
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def run_certify(
+    *,
+    plugin: str = "novaseal-profile-v0",
+    cwd: str | None = None,
+    repo_root: str | None = None,
+    report: str | None = None,
+    require_production: bool = False,
+    timeout: float | None = None,
+) -> CellcResult:
+    """Run a compiler-hosted certification plugin (v0.20.0+).
+
+    Repo-level, not a single-file probe: `cwd` must contain the profile package
+    (e.g. proposals/novaseal/...). `report` switches to verify-an-existing-report
+    mode. Emits JSON; a missing package surfaces as data=None (-> tool_error)."""
+    binary = find_cellc()
+    timeout = timeout if timeout is not None else _default_timeout()
+    argv = [binary, "certify", "--plugin", plugin, "--json"]
+    if repo_root is not None:
+        argv += ["--repo-root", repo_root]
+    if report is not None:
+        argv += ["--report", report]
+    if require_production:
+        argv.append("--require-production")
+    try:
+        completed = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=cwd,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CellcTimeout(f"cellc certify timed out after {timeout}s") from exc
+    return _parse_result(completed)
+
+
 def run_explain(
     code: str,
     *,

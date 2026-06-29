@@ -45,3 +45,12 @@ def test_explain_e0014():
     out = server.cellc_explain(code="E0014")
     assert isinstance(out, dict)
     assert out.get("ecode") == "E0014"
+
+
+@pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
+def test_certify_missing_profile_returns_tool_error(tmp_path):
+    # certify needs the novaseal profile package; in a bare dir it must surface
+    # a clean tool_error (plain error, no JSON), never crash the tool.
+    out = server.cellc_certify(cwd=str(tmp_path))
+    assert isinstance(out, dict)
+    assert out["tool_error"] is True

@@ -92,3 +92,19 @@ def test_metadata_summary_names_capped_at_ten():
     out = fmt.summarize_metadata(_result(data))
     assert out["resources_count"] == 15
     assert len(out["resources_names"]) == 10
+
+
+def test_summarize_certify_full_returns_data():
+    data = {"status": "passed", "gates": [1, 2, 3]}
+    assert fmt.summarize_certify(_result(data), full=True) == data
+
+
+def test_summarize_certify_terse_is_generic_summary():
+    out = fmt.summarize_certify(_result({"status": "passed", "gates": [1, 2, 3]}))
+    assert out["status"] == "passed"
+    assert out["gates_count"] == 3
+
+
+def test_summarize_certify_no_json_is_tool_error():
+    out = fmt.summarize_certify(_result(None, exit_code=1, stderr="error: failed to read TOML"))
+    assert out["tool_error"] is True

@@ -32,6 +32,7 @@ write CKB Cell contracts in a write → check → explain → inspect loop.
 - `cellc_explain` — explain an error code (E####)
 - `cellc_metadata` — compiler metadata summary (`full=true` for schema-30 JSON)
 - `cellc_constraints` — verifier obligations + runtime-error registry
+- `cellc_certify` — run a compiler-hosted certification plugin (novaseal-profile-v0); repo-level, needs `cwd` at the profile package (cellc 0.20.0+)
 - `cellc_language_reference` — the full language surface, in-context
 - `cellc_list_examples` / `cellc_get_example` — example contracts for grounding
 

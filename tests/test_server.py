@@ -78,3 +78,21 @@ def test_cellc_get_example_error_has_full_shape():
     assert out["tool_error"] is True
     assert out["exit_code"] == -1
     assert "stderr" in out
+
+
+def test_cellc_certify_calls_run_certify():
+    fake = CellcResult(exit_code=0, stdout="", stderr="", data={"status": "passed"})
+    with mock.patch.object(server, "run_certify", return_value=fake) as run:
+        out = server.cellc_certify(cwd="/repo", full=True)
+    run.assert_called_once_with(
+        plugin="novaseal-profile-v0", cwd="/repo", repo_root=None,
+        report=None, require_production=False,
+    )
+    assert out["status"] == "passed"
+
+
+def test_cellc_certify_tool_error_when_no_json():
+    fake = CellcResult(exit_code=1, stdout="", stderr="error: failed to read TOML", data=None)
+    with mock.patch.object(server, "run_certify", return_value=fake):
+        out = server.cellc_certify(cwd="/nope")
+    assert out["tool_error"] is True
