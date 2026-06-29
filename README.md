@@ -35,6 +35,15 @@ write CKB Cell contracts in a write → check → explain → inspect loop.
 - `cellc_language_reference` — the full language surface, in-context
 - `cellc_list_examples` / `cellc_get_example` — example contracts for grounding
 
+## Web validator
+A local page to upload/paste a `.cell` and validate it against `cellc`
+(diagnostics + metadata + constraints + inline error explanations):
+
+    cellc-validate              # serves http://127.0.0.1:8765
+
+Bookmark it in your local launchpad. Loopback-only by design (it runs the
+compiler on input). Override with `CELLC_VALIDATE_HOST` / `CELLC_VALIDATE_PORT`.
+
 ## Tests
     python -m pytest -v                 # offline unit tests
     python -m pytest -m needs_cellc -v  # integration (needs cellc)

@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+import json
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import format as fmt
+from .runner import (
+    CellcError,
+    CellcResult,
+    run_check,
+    run_explain,
+    run_inspect,
+)
+
+# ---------------------------------------------------------------------------
+# Validation glue — thin wrappers turning a source string into a result dict.
+# Mirrors server.py's _run_or_error, but always asks for the full summary
+# (the web UI renders everything; truncation is a terse-MCP concern).
+# ---------------------------------------------------------------------------
+
+
+def _run_or_error(fn, *args, **kwargs) -> CellcResult | dict:
+    try:
+        return fn(*args, **kwargs)
+    except (CellcError, ValueError, OSError) as exc:
+        return {"ok": False, "tool_error": True, "exit_code": -1, "stderr": str(exc)}
+
+
+def validate_check(source: str) -> dict:
+    result = _run_or_error(run_check, source=source, target_profile="ckb")
+    if isinstance(result, dict):
+        return result
+    return fmt.summarize_check(result, full=True)
+
+
+def validate_metadata(source: str) -> dict:
+    result = _run_or_error(run_inspect, "metadata", source=source, target_profile="ckb")
+    if isinstance(result, dict):
+        return result
+    return fmt.summarize_metadata(result, full=True)
+
+
+def validate_constraints(source: str) -> dict:
+    result = _run_or_error(run_inspect, "constraints", source=source, target_profile="ckb")
+    if isinstance(result, dict):
+        return result
+    return fmt.summarize_constraints(result, full=True)
+
+
+def explain(code: str) -> dict:
+    result = _run_or_error(run_explain, code)
+    if isinstance(result, dict):
+        return result
+    if result.data is not None:
+        return {"data": result.data}
+    return fmt.tool_error(result)
+
+
+# ---------------------------------------------------------------------------
+# Request dispatcher — pure (method, path, body) -> (status, content_type, body)
+# so routing is testable without sockets.
+# ---------------------------------------------------------------------------
+
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+_POST_ROUTES = {
+    "/api/check": validate_check,
+    "/api/metadata": validate_metadata,
+    "/api/constraints": validate_constraints,
+}
+
+
+def read_index() -> bytes:
+    return (_STATIC_DIR / "index.html").read_bytes()
+
+
+def _json(obj: dict, status: int = 200) -> tuple[int, str, bytes]:
+    return status, "application/json", json.dumps(obj).encode("utf-8")
+
+
+def handle(method: str, path: str, body: bytes) -> tuple[int, str, bytes]:
+    parts = urlsplit(path)
+    route = parts.path
+
+    if method == "GET" and route == "/":
+        return 200, "text/html; charset=utf-8", read_index()
+
+    if method == "GET" and route == "/api/explain":
+        codes = parse_qs(parts.query).get("code")
+        if not codes or not codes[0]:
+            return _json({"error": "missing 'code'"}, 400)
+        return _json(explain(codes[0]))
+
+    if method == "POST" and route in _POST_ROUTES:
+        try:
+            payload = json.loads(body or b"")
+        except (json.JSONDecodeError, ValueError):
+            return _json({"error": "body must be JSON"}, 400)
+        if not isinstance(payload, dict) or not isinstance(payload.get("source"), str):
+            return _json({"error": "missing 'source'"}, 400)
+        return _json(_POST_ROUTES[route](payload["source"]))
+
+    return _json({"error": "not found"}, 404)
+
+
+# ---------------------------------------------------------------------------
+# Socket layer — loopback-only HTTP server + console entry point.
+# ---------------------------------------------------------------------------
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _dispatch(self, method: str) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+        try:
+            status, ctype, payload = handle(method, self.path, body)
+        except FileNotFoundError:
+            status, ctype, payload = _json({"error": "index.html missing"}, 500)
+        except Exception:  # never leak a stack trace to the browser
+            status, ctype, payload = _json({"error": "internal error"}, 500)
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self) -> None:
+        self._dispatch("GET")
+
+    def do_POST(self) -> None:
+        self._dispatch("POST")
+
+    def log_message(self, *args) -> None:  # keep the console quiet
+        pass
+
+
+def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
+    if host not in _LOOPBACK_HOSTS:
+        raise ValueError(
+            f"refusing non-loopback host {host!r}; bind 127.0.0.1 only "
+            "(this service runs the compiler on input)"
+        )
+    server = ThreadingHTTPServer((host, port), Handler)
+    print(f"cellc validate → http://{host}:{port}  (Ctrl-C to stop)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+def main() -> None:
+    host = os.environ.get("CELLC_VALIDATE_HOST", "127.0.0.1")
+    port = int(os.environ.get("CELLC_VALIDATE_PORT", "8765"))
+    serve(host, port)
