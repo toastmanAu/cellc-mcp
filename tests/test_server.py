@@ -54,21 +54,24 @@ def test_cellc_get_example_error_has_full_shape():
     assert "stderr" in out
 
 
-def test_cellc_certify_calls_run_certify():
+def test_cellc_certify_calls_run_certify(tmp_path, monkeypatch):
+    monkeypatch.setenv("CELLC_CERTIFY_ROOT", str(tmp_path))
+    (tmp_path / "pkg").mkdir()
     fake = CellcResult(exit_code=0, stdout="", stderr="", data={"status": "passed"})
     with mock.patch.object(server, "run_certify", return_value=fake) as run:
-        out = server.cellc_certify(cwd="/repo", full=True)
+        out = server.cellc_certify(cwd=str(tmp_path / "pkg"), full=True)
     run.assert_called_once_with(
-        plugin="novaseal-profile-v0", cwd="/repo", repo_root=None,
+        plugin="novaseal-profile-v0", cwd=str((tmp_path / "pkg").resolve()), repo_root=None,
         report=None, require_production=False,
     )
     assert out["status"] == "passed"
 
 
-def test_cellc_certify_tool_error_when_no_json():
+def test_cellc_certify_tool_error_when_no_json(tmp_path, monkeypatch):
+    monkeypatch.setenv("CELLC_CERTIFY_ROOT", str(tmp_path))
     fake = CellcResult(exit_code=1, stdout="", stderr="error: failed to read TOML", data=None)
     with mock.patch.object(server, "run_certify", return_value=fake):
-        out = server.cellc_certify(cwd="/nope")
+        out = server.cellc_certify(cwd=str(tmp_path))
     assert out["tool_error"] is True
 
 
@@ -99,3 +102,65 @@ def test_empty_source_is_tool_error(src):
                server.cellc_constraints_source):
         out = fn(source=src)
         assert out["tool_error"] is True and out["stderr"] == "source is empty"
+
+
+
+# ---- certify is confined to CELLC_CERTIFY_ROOT ----
+
+def _certify_refused(**kwargs):
+    with mock.patch.object(server, "run_certify") as run:
+        out = server.cellc_certify(**kwargs)
+    run.assert_not_called()
+    assert out["tool_error"] is True and out["ok"] is False
+    return out
+
+
+@pytest.mark.parametrize("field", ["cwd", "repo_root", "report"])
+def test_certify_refuses_paths_outside_the_root(tmp_path, monkeypatch, field):
+    root = tmp_path / "root"
+    root.mkdir()
+    monkeypatch.setenv("CELLC_CERTIFY_ROOT", str(root))
+    for outside in ("/etc", str(tmp_path), "../escape", str(root / ".." / "x")):
+        out = _certify_refused(**{field: outside})
+        assert "CELLC_CERTIFY_ROOT" in out["stderr"] and field in out["stderr"]
+
+
+def test_certify_refuses_a_symlink_out_of_the_root(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "link").symlink_to(tmp_path)
+    monkeypatch.setenv("CELLC_CERTIFY_ROOT", str(root))
+    _certify_refused(cwd=str(root / "link"))
+
+
+def test_certify_resolves_relative_paths_from_the_root(tmp_path, monkeypatch):
+    (tmp_path / "proposals" / "novaseal").mkdir(parents=True)
+    monkeypatch.setenv("CELLC_CERTIFY_ROOT", str(tmp_path))
+    fake = CellcResult(exit_code=0, stdout="", stderr="", data={"status": "passed"})
+    with mock.patch.object(server, "run_certify", return_value=fake) as run:
+        server.cellc_certify(cwd="proposals/novaseal", report="target/r.json")
+    kwargs = run.call_args.kwargs
+    assert kwargs["cwd"] == str((tmp_path / "proposals" / "novaseal").resolve())
+    assert kwargs["report"] == str((tmp_path / "target" / "r.json").resolve())
+
+
+def test_certify_without_cwd_runs_in_the_root_not_the_server_dir(tmp_path, monkeypatch):
+    # cellc writes target/ under its working directory.
+    monkeypatch.setenv("CELLC_CERTIFY_ROOT", str(tmp_path))
+    fake = CellcResult(exit_code=0, stdout="", stderr="", data={"status": "passed"})
+    with mock.patch.object(server, "run_certify", return_value=fake) as run:
+        server.cellc_certify()
+    assert run.call_args.kwargs["cwd"] == str(tmp_path.resolve())
+
+
+def test_certify_root_defaults_to_the_cellscript_checkout(tmp_path, monkeypatch):
+    monkeypatch.delenv("CELLC_CERTIFY_ROOT", raising=False)
+    monkeypatch.setenv("CELLSCRIPT_REPO", str(tmp_path))
+    out = _certify_refused(cwd="/etc")
+    assert str(tmp_path.resolve()) in out["stderr"]
+
+
+def test_certify_refuses_an_unknown_plugin(tmp_path, monkeypatch):
+    monkeypatch.setenv("CELLC_CERTIFY_ROOT", str(tmp_path))
+    out = _certify_refused(plugin="--help")
+    assert "novaseal-profile-v0" in out["stderr"]

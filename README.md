@@ -42,6 +42,9 @@ returns a tool error saying certification is unavailable.
   older `cellc` on PATH compiles the old language and every result is wrong.
 - `CELLSCRIPT_REPO` — CellScript checkout for examples (default ~/CellScript)
 - `CELLC_TIMEOUT` — per-call timeout seconds (default 30)
+- `CELLC_CERTIFY_ROOT` — the only directory tree `cellc_certify` may read or
+  write (default: `CELLSCRIPT_REPO`). Its `cwd`, `repo_root` and `report` must
+  resolve inside it; relative paths resolve from it.
 
 ## MCP client config
 Both servers, side by side:
@@ -69,7 +72,7 @@ Upstream's tools take the package directory as a per-call `cwd` argument.
 - `cellc_constraints_source` — verifier obligations + runtime-error registry for a source string
 - `cellc_design_notes` — CKB Cell-model design rules, each verified against the 0.40 compiler by the test suite
 - `cellc_list_examples` / `cellc_get_example` — the examples under `examples/`, named by relative path (e.g. `finance/vault`)
-- `cellc_certify` — run a compiler-hosted certification plugin (`novaseal-profile-v0`); repo-level, needs `cwd` at the profile package
+- `cellc_certify` — run a compiler-hosted certification plugin (`novaseal-profile-v0`); repo-level, `cwd` at the profile package, confined to `CELLC_CERTIFY_ROOT`
 
 ## Web validator
 A local page to upload/paste a `.cell` and validate it against `cellc`
@@ -79,6 +82,13 @@ A local page to upload/paste a `.cell` and validate it against `cellc`
 
 Bookmark it in your local launchpad. Loopback-only by design (it runs the
 compiler on input). Override with `CELLC_VALIDATE_HOST` / `CELLC_VALIDATE_PORT`.
+
+Binding to loopback does not stop other web pages in your browser from
+reaching it, so it also refuses any request whose `Host` is not this server
+(DNS rebinding), whose `Origin` is another site, or whose POST is not
+`application/json` (which forces a browser preflight), and caps request
+bodies at 1 MiB. Scripts calling the API must send `Content-Type:
+application/json`.
 
 ## Tests
     python -m pytest -v                 # offline unit tests
