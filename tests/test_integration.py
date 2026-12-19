@@ -45,7 +45,8 @@ def test_metadata_good_contract():
 
 
 @pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
-def test_certify_missing_profile_returns_tool_error(tmp_path):
+def test_certify_missing_profile_returns_tool_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("CELLC_CERTIFY_ROOT", str(tmp_path))
     # certify needs the novaseal profile package; in a bare dir it must surface
     # a clean tool_error (plain error, no JSON), never crash the tool.
     out = server.cellc_certify(cwd=str(tmp_path))

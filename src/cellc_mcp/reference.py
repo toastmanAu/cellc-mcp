@@ -4,12 +4,13 @@ import os
 import re
 from pathlib import Path
 
-def _repo() -> Path:
+def repo_root() -> Path:
+    """The CellScript checkout: CELLSCRIPT_REPO, else ~/CellScript."""
     return Path(os.environ.get("CELLSCRIPT_REPO", str(Path.home() / "CellScript")))
 
 
 def examples_dir() -> Path:
-    return _repo() / "examples"
+    return repo_root() / "examples"
 
 
 _NAME = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
