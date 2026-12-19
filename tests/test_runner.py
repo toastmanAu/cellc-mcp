@@ -37,6 +37,8 @@ def test_run_check_builds_package_and_argv(monkeypatch):
         assert cwd is not None
         assert os.path.isfile(os.path.join(cwd, "Cell.toml"))
         assert os.path.isfile(os.path.join(cwd, "src", "main.cell"))
+        manifest = open(os.path.join(cwd, "Cell.toml"), encoding="utf-8").read()
+        captured["manifest"] = manifest
         return subprocess.CompletedProcess(args=argv, returncode=0, stdout='{"status":"ok"}', stderr="")
 
     with mock.patch.object(runner.subprocess, "run", _fake_run):
@@ -47,6 +49,10 @@ def test_run_check_builds_package_and_argv(monkeypatch):
     assert not os.path.exists(captured["cwd"])
     assert result.data == {"status": "ok"}
     assert result.exit_code == 0
+    # cellc 0.40 refuses a manifest without an edition, and refuses '*'
+    # (the default) as an incompatible compiler requirement.
+    assert 'edition = "2027"' in captured["manifest"]
+    assert 'cellscript_version = ">=0.33.0-alpha.2"' in captured["manifest"]
 
 
 def test_run_check_non_json_stdout_leaves_data_none(monkeypatch):
@@ -77,11 +83,6 @@ def test_run_check_timeout_raises(monkeypatch):
     assert not os.path.exists(captured["cwd"])
 
 
-def test_run_check_requires_exactly_one_input():
-    with pytest.raises(ValueError):
-        runner.run_check()
-    with pytest.raises(ValueError):
-        runner.run_check(source="x", path="/some/file")
 
 
 # --- run_inspect ---
@@ -136,11 +137,6 @@ def test_run_inspect_timeout_raises(monkeypatch):
             runner.run_inspect("metadata", source="x", timeout=1)
 
 
-def test_run_inspect_requires_exactly_one_input():
-    with pytest.raises(ValueError):
-        runner.run_inspect("metadata")
-    with pytest.raises(ValueError):
-        runner.run_inspect("metadata", source="x", path="/some/file")
 
 
 # --- run_explain ---
@@ -220,3 +216,9 @@ def test_run_certify_report_mode_omits_require_production(monkeypatch):
     assert "--report" in captured["argv"]
     assert "/tmp/r.json" in captured["argv"]
     assert "--require-production" not in captured["argv"]
+
+
+def test_runner_compiler_calls_have_no_path_param():
+    import inspect
+    assert "path" not in inspect.signature(runner.run_check).parameters
+    assert "path" not in inspect.signature(runner.run_inspect).parameters

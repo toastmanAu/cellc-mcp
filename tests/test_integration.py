@@ -9,15 +9,19 @@ pytestmark = pytest.mark.needs_cellc
 
 _HAS_CELLC = bool(os.environ.get("CELLC_BIN") or shutil.which("cellc"))
 _GOOD = """\
-module demo::token
-resource Token has store, create, consume, replace { amount: u64, symbol: [u8; 8] }
-action transfer_token(token: Token, to: Address) -> next_token: Token {
-    verification
-        consume token
-        create next_token = Token { amount: token.amount, symbol: token.symbol } with_lock(to)
+module demo::token;
+
+pub resource Token has store, create, consume, replace {
+    amount: u64,
+    symbol: [u8; 8],
+}
+
+pub action transfer_token(input token: Token, witness to: Address, output next_token: Token) {
+    consume token;
+    create next_token = Token { amount: token.amount, symbol: token.symbol } with_lock(to)
 }
 """
-_BAD = "module demo::broken\nresource Token has store { amount: u64\n"  # missing brace
+_BAD = "module demo::broken;\npub resource Token has store { amount: u64\n"  # missing brace
 
 
 @pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")

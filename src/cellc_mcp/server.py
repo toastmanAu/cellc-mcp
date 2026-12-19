@@ -50,7 +50,7 @@ def cellc_check(
     if guard:
         return guard
     result = _run_or_error(
-        run_check, source=source, path=path, target_profile=target_profile or "ckb"
+        run_check, source=source, target_profile=target_profile or "ckb"
     )
     if isinstance(result, dict):
         return result
@@ -78,7 +78,7 @@ def cellc_metadata(
     if guard:
         return guard
     result = _run_or_error(
-        run_inspect, "metadata", source=source, path=path, target_profile=target_profile or "ckb"
+        run_inspect, "metadata", source=source, target_profile=target_profile or "ckb"
     )
     if isinstance(result, dict):
         return result
@@ -97,7 +97,7 @@ def cellc_constraints(
     if guard:
         return guard
     result = _run_or_error(
-        run_inspect, "constraints", source=source, path=path, target_profile=target_profile or "ckb"
+        run_inspect, "constraints", source=source, target_profile=target_profile or "ckb"
     )
     if isinstance(result, dict):
         return result

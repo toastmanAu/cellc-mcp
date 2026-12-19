@@ -1,3 +1,4 @@
+import pytest
 from unittest import mock
 
 from cellc_mcp import server
@@ -18,7 +19,7 @@ def _check_failed() -> CellcResult:
 def test_cellc_check_inline_source():
     with mock.patch.object(server, "run_check", return_value=_check_failed()) as run:
         out = server.cellc_check(source="module x", target_profile="ckb")
-    run.assert_called_once_with(source="module x", path=None, target_profile="ckb")
+    run.assert_called_once_with(source="module x", target_profile="ckb")
     assert out["ok"] is False
     assert out["diagnostics"][0]["code"] == "E1"
 
@@ -35,6 +36,7 @@ def test_cellc_check_no_entry_action_param():
     assert "entry_action" not in sig.parameters
 
 
+@pytest.mark.skip(reason="removed in Task 3")
 def test_cellc_check_unreadable_path_returns_tool_error():
     # A caller-supplied path that cannot be read raises OSError inside the
     # runner; the tool must convert it to a tool_error dict, never propagate.
@@ -48,7 +50,7 @@ def test_cellc_metadata_calls_run_inspect():
     fake = CellcResult(exit_code=0, stdout="", stderr="", data={"compiler_version": "0.20.0-rc.2"})
     with mock.patch.object(server, "run_inspect", return_value=fake) as run:
         out = server.cellc_metadata(source="module x", target_profile="ckb")
-    run.assert_called_once_with("metadata", source="module x", path=None, target_profile="ckb")
+    run.assert_called_once_with("metadata", source="module x", target_profile="ckb")
     assert "compiler_version" in out
 
 
@@ -56,7 +58,7 @@ def test_cellc_constraints_calls_run_inspect():
     fake = CellcResult(exit_code=0, stdout="", stderr="", data={"target_profile": "ckb", "status": "warn"})
     with mock.patch.object(server, "run_inspect", return_value=fake) as run:
         out = server.cellc_constraints(source="module x", target_profile="ckb")
-    run.assert_called_once_with("constraints", source="module x", path=None, target_profile="ckb")
+    run.assert_called_once_with("constraints", source="module x", target_profile="ckb")
     assert "target_profile" in out
 
 

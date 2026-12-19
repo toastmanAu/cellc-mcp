@@ -108,3 +108,14 @@ def test_summarize_certify_terse_is_generic_summary():
 def test_summarize_certify_no_json_is_tool_error():
     out = fmt.summarize_certify(_result(None, exit_code=1, stderr="error: failed to read TOML"))
     assert out["tool_error"] is True
+
+
+def test_summarize_certify_error_envelope_is_tool_error():
+    # cellc 0.40 prints compile errors as JSON on stdout with exit 1. That is a
+    # failure to run the plugin, not a certification report.
+    envelope = {"category": "compilation", "diagnostic_count": 1,
+                "diagnostics": [{"severity": "error", "message": "failed to read TOML 'x/Cell.toml'"}]}
+    out = fmt.summarize_certify(_result(envelope, exit_code=1))
+    assert out["tool_error"] is True
+    assert out["ok"] is False
+    assert "failed to read TOML" in out["stderr"]

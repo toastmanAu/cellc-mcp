@@ -60,16 +60,24 @@ def _parse_result(completed: subprocess.CompletedProcess) -> CellcResult:
     )
 
 
+# cellc 0.40 refuses a manifest without an edition, and treats a missing
+# cellscript_version ('*') as incompatible with the active compiler.
+_PROBE_MANIFEST = (
+    "[package]\n"
+    'cellscript_version = ">=0.33.0-alpha.2"\n'
+    'edition = "2027"\n'
+    'name = "probe"\n'
+    'version = "0.1.0"\n'
+)
+
+
 def run_check(
     *,
-    source: str | None = None,
-    path: str | None = None,
+    source: str,
     target_profile: str | None = "ckb",
     timeout: float | None = None,
 ) -> CellcResult:
-    """Type-check a contract as a package. Exactly one of source/path required."""
-    if (source is None) == (path is None):
-        raise ValueError("exactly one of 'source' or 'path' must be provided")
+    """Type-check a source string as a one-file package in a temp dir."""
     binary = find_cellc()
     timeout = timeout if timeout is not None else _default_timeout()
     profile = target_profile or "ckb"
@@ -77,16 +85,11 @@ def run_check(
     try:
         tmp_dir = tempfile.mkdtemp()
         with open(os.path.join(tmp_dir, "Cell.toml"), "w", encoding="utf-8") as f:
-            f.write('[package]\nname = "probe"\nversion = "0.1.0"\n')
+            f.write(_PROBE_MANIFEST)
         src_dir = os.path.join(tmp_dir, "src")
         os.makedirs(src_dir)
-        if source is not None:
-            content = source
-        else:
-            with open(path, encoding="utf-8") as f:  # type: ignore[arg-type]
-                content = f.read()
         with open(os.path.join(src_dir, "main.cell"), "w", encoding="utf-8") as f:
-            f.write(content)
+            f.write(source)
         argv = [binary, "check", "--target-profile", profile, "--json"]
         try:
             completed = subprocess.run(
@@ -107,29 +110,22 @@ def run_check(
 def run_inspect(
     subcommand: str,
     *,
-    source: str | None = None,
-    path: str | None = None,
+    source: str,
     target_profile: str | None = "ckb",
     timeout: float | None = None,
 ) -> CellcResult:
-    """Run metadata or constraints on a single file in an isolated temp dir.
-    Exactly one of source/path required. NO --json (rejected by cellc)."""
-    if (source is None) == (path is None):
-        raise ValueError("exactly one of 'source' or 'path' must be provided")
+    """Run metadata or constraints on a source string written to a bare temp
+    dir (no manifest, so cellc treats it as a single file). NO --json
+    (rejected by cellc)."""
     binary = find_cellc()
     timeout = timeout if timeout is not None else _default_timeout()
     profile = target_profile or "ckb"
     tmp_dir: str | None = None
     try:
         tmp_dir = tempfile.mkdtemp()
-        if source is not None:
-            content = source
-        else:
-            with open(path, encoding="utf-8") as f:  # type: ignore[arg-type]
-                content = f.read()
         file_path = os.path.join(tmp_dir, "main.cell")
         with open(file_path, "w", encoding="utf-8") as f:
-            f.write(content)
+            f.write(source)
         argv = [binary, subcommand, file_path, "--target-profile", profile]
         try:
             completed = subprocess.run(
