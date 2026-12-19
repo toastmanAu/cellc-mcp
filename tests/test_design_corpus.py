@@ -56,3 +56,13 @@ def test_every_snippet_matches_its_declaration():
             assert not r.get("ok"), (p.id, "bad_snippet must fail")
             msg = (r.get("diagnostics") or [{}])[0].get("message", "")
             assert p.bad_expect in msg, (p.id, "expected", p.bad_expect, "got", msg)
+
+
+def test_time_note_does_not_offer_header_deps_as_deadline_enforcement():
+    # A transaction builder picks its header deps and any past header is
+    # accepted, so a header dep proves only "at least this late". It can gate
+    # unlock-after checks; it cannot enforce a deadline (an old header passes).
+    p = next(p for p in design.DESIGN_PATTERNS if p.id == "time-as-field")
+    assert "since" in p.do
+    assert "now >=" in p.good_snippet
+    assert "now <" not in p.good_snippet

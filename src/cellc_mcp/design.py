@@ -152,17 +152,21 @@ DESIGN_PATTERNS: tuple[Pattern, ...] = (
     Pattern(
         id='time-as-field',
         principle='Deadlines and timepoints are resource fields, not consts.',
-        do='Store `expires_at: u64`; read now from a header dep, never a witness param.',
+        do='A header dep proves only "at least this late": check now >= unlock_at; enforce a deadline with a since-gated refund path.',
         good_snippet=(
             'module d::x;\n'
-            'pub resource Offer has store, create, consume {\n'
-            '    price: u64,\n'
-            '    expires_at: u64,\n'
+            'pub resource Token has store, create, consume {\n'
+            '    amount: u64,\n'
             '}\n'
-            'pub action accept_offer(input offer: Offer) {\n'
+            'pub resource Lockup has store, create, consume {\n'
+            '    amount: u64,\n'
+            '    unlock_at: u64,\n'
+            '}\n'
+            'pub action release(input lockup: Lockup, witness to: Address, output tok: Token) {\n'
             '    let now = ckb::epoch_number_to_u64(ckb::header_dep(0).epoch_number);\n'
-            '    require (now < offer.expires_at), "offer expired";\n'
-            '    consume offer;\n'
+            '    require (now >= lockup.unlock_at), "still locked";\n'
+            '    consume lockup;\n'
+            '    create tok = Token { amount: lockup.amount } with_lock(to)\n'
             '}\n'
         ),
     ),
