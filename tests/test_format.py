@@ -92,3 +92,46 @@ def test_metadata_summary_names_capped_at_ten():
     out = fmt.summarize_metadata(_result(data))
     assert out["resources_count"] == 15
     assert len(out["resources_names"]) == 10
+
+
+def test_summarize_certify_full_returns_data():
+    data = {"status": "passed", "gates": [1, 2, 3]}
+    assert fmt.summarize_certify(_result(data), full=True) == data
+
+
+def test_summarize_certify_terse_is_generic_summary():
+    out = fmt.summarize_certify(_result({"status": "passed", "gates": [1, 2, 3]}))
+    assert out["status"] == "passed"
+    assert out["gates_count"] == 3
+
+
+def test_summarize_certify_no_json_is_tool_error():
+    out = fmt.summarize_certify(_result(None, exit_code=1, stderr="error: failed to read TOML"))
+    assert out["tool_error"] is True
+
+
+def test_summarize_certify_error_envelope_is_tool_error():
+    # cellc 0.40 prints compile errors as JSON on stdout with exit 1. That is a
+    # failure to run the plugin, not a certification report.
+    envelope = {"category": "compilation", "diagnostic_count": 1,
+                "diagnostics": [{"severity": "error", "message": "failed to read TOML 'x/Cell.toml'"}]}
+    out = fmt.summarize_certify(_result(envelope, exit_code=1))
+    assert out["tool_error"] is True
+    assert out["ok"] is False
+    assert "failed to read TOML" in out["stderr"]
+
+
+def test_summarize_certify_failed_run_keeps_report():
+    # 0.40 merges a failed certification's summary into the error envelope
+    # (exit 1, category+diagnostics, plus schema/checks/...). That is a
+    # report of a run that happened, not a failure to run the plugin.
+    report = {"category": "certification", "diagnostic_count": 1,
+              "diagnostics": [{"severity": "error", "message": "failed deterministic compiler checks"}],
+              "schema": "novaseal-certification-v0", "checks": [{"name": "c1", "status": "failed"}],
+              "failed_dimensions": ["compiler"], "certification_level": "none"}
+    out = fmt.summarize_certify(_result(report, exit_code=1))
+    assert out.get("tool_error") is not True
+    assert out["ok"] is False
+    assert out["failed_dimensions_count"] == 1
+    full = fmt.summarize_certify(_result(report, exit_code=1), full=True)
+    assert full["checks"] == report["checks"] and full["ok"] is False

@@ -87,3 +87,44 @@ def summarize_constraints(result: CellcResult, *, full: bool = False) -> dict:
     if result.data is None:
         return tool_error(result)
     return result.data if full else _generic_summary(result.data)
+
+
+def _is_error_envelope(result: CellcResult) -> bool:
+    """cellc 0.40 reports a command that could not run as JSON on stdout
+    (exit != 0, a `category` and `diagnostics`), not as a plain stderr line."""
+    data = result.data
+    return (
+        result.exit_code != 0
+        and isinstance(data, dict)
+        and "category" in data
+        and isinstance(data.get("diagnostics"), list)
+        and not _REPORT_KEYS.intersection(data)
+    )
+
+
+# A failed certification run merges its report into the error envelope; these
+# keys mean the plugin ran and produced one.
+_REPORT_KEYS = frozenset({"schema", "checks", "failed_dimensions", "certification_level"})
+
+
+def _envelope_error(result: CellcResult) -> dict:
+    messages = [
+        str(d.get("message", "")) for d in result.data["diagnostics"] if isinstance(d, dict)
+    ]
+    return {
+        "ok": False,
+        "tool_error": True,
+        "exit_code": result.exit_code,
+        "stderr": "\n".join(m for m in messages if m)[:_STDERR_CAP],
+    }
+
+
+def summarize_certify(result: CellcResult, *, full: bool = False) -> dict:
+    if result.data is None:
+        return tool_error(result)
+    if _is_error_envelope(result):
+        return _envelope_error(result)
+    out = dict(result.data) if full else _generic_summary(result.data)
+    if result.exit_code != 0:
+        out["ok"] = False
+    return out

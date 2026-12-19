@@ -7,6 +7,7 @@ dependencies = ["mcp>=1.2.0"]
 
 [project.scripts]
 cellc-mcp = "cellc_mcp.server:main"
+cellc-validate = "cellc_mcp.web:main"
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -14,6 +15,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+cellc_mcp = ["static/index.html"]
 
 [tool.pytest.ini_options]
 markers = ["needs_cellc: requires a built cellc binary on PATH or via CELLC_BIN"]

@@ -7,13 +7,43 @@ import pytest
 from cellc_mcp import runner
 
 
-# --- find_cellc (unchanged) ---
+# --- find_cellc ---
+
+def _fake_cellc(tmp_path, version: str) -> str:
+    fake = tmp_path / "cellc"
+    fake.write_text(f"#!/bin/sh\necho 'cellc {version}'\n")
+    fake.chmod(0o755)
+    return str(fake)
+
 
 def test_find_cellc_prefers_env(monkeypatch, tmp_path):
-    fake = tmp_path / "cellc"
-    fake.write_text("")
-    monkeypatch.setenv("CELLC_BIN", str(fake))
-    assert runner.find_cellc() == str(fake)
+    fake = _fake_cellc(tmp_path, "0.33.0-alpha.2")
+    monkeypatch.setenv("CELLC_BIN", fake)
+    assert runner.find_cellc() == fake
+
+
+@pytest.mark.parametrize("old", ["0.20.0", "0.32.9"])
+def test_find_cellc_refuses_an_older_compiler(monkeypatch, tmp_path, old):
+    # An older cellc compiles the pre-v17 language: valid source gets errors
+    # that push a model to rewrite correct code into the old syntax.
+    monkeypatch.setenv("CELLC_BIN", _fake_cellc(tmp_path, old))
+    with pytest.raises(runner.CellcUnsupported) as exc:
+        runner.find_cellc()
+    assert old in str(exc.value) and "CELLC_BIN" in str(exc.value)
+
+
+@pytest.mark.parametrize("ok", ["0.33.0-alpha.2", "0.33.0", "0.40.1", "1.0.0"])
+def test_find_cellc_accepts_supported_versions(monkeypatch, tmp_path, ok):
+    monkeypatch.setenv("CELLC_BIN", _fake_cellc(tmp_path, ok))
+    assert runner.find_cellc().endswith("cellc")
+
+
+def test_old_compiler_reaches_the_model_as_a_tool_error(monkeypatch, tmp_path):
+    from cellc_mcp import server
+    monkeypatch.setenv("CELLC_BIN", _fake_cellc(tmp_path, "0.20.0"))
+    out = server.cellc_check_source(source="module d::x;\n")
+    assert out["tool_error"] is True and "0.20.0" in out["stderr"]
+    assert "needs cellc 0.33 or newer" in out["stderr"]
 
 
 def test_find_cellc_missing_raises(monkeypatch):
@@ -37,6 +67,8 @@ def test_run_check_builds_package_and_argv(monkeypatch):
         assert cwd is not None
         assert os.path.isfile(os.path.join(cwd, "Cell.toml"))
         assert os.path.isfile(os.path.join(cwd, "src", "main.cell"))
+        manifest = open(os.path.join(cwd, "Cell.toml"), encoding="utf-8").read()
+        captured["manifest"] = manifest
         return subprocess.CompletedProcess(args=argv, returncode=0, stdout='{"status":"ok"}', stderr="")
 
     with mock.patch.object(runner.subprocess, "run", _fake_run):
@@ -47,6 +79,10 @@ def test_run_check_builds_package_and_argv(monkeypatch):
     assert not os.path.exists(captured["cwd"])
     assert result.data == {"status": "ok"}
     assert result.exit_code == 0
+    # cellc 0.40 refuses a manifest without an edition, and refuses '*'
+    # (the default) as an incompatible compiler requirement.
+    assert 'edition = "2027"' in captured["manifest"]
+    assert 'cellscript_version = ">=0.33.0-alpha.2"' in captured["manifest"]
 
 
 def test_run_check_non_json_stdout_leaves_data_none(monkeypatch):
@@ -77,11 +113,6 @@ def test_run_check_timeout_raises(monkeypatch):
     assert not os.path.exists(captured["cwd"])
 
 
-def test_run_check_requires_exactly_one_input():
-    with pytest.raises(ValueError):
-        runner.run_check()
-    with pytest.raises(ValueError):
-        runner.run_check(source="x", path="/some/file")
 
 
 # --- run_inspect ---
@@ -136,11 +167,6 @@ def test_run_inspect_timeout_raises(monkeypatch):
             runner.run_inspect("metadata", source="x", timeout=1)
 
 
-def test_run_inspect_requires_exactly_one_input():
-    with pytest.raises(ValueError):
-        runner.run_inspect("metadata")
-    with pytest.raises(ValueError):
-        runner.run_inspect("metadata", source="x", path="/some/file")
 
 
 # --- run_explain ---
@@ -177,3 +203,52 @@ def test_run_explain_timeout_raises(monkeypatch):
     with mock.patch.object(runner.subprocess, "run", _raise):
         with pytest.raises(runner.CellcTimeout):
             runner.run_explain("E0014", timeout=1)
+
+
+# --- run_certify (repo-level certification plugin; v0.20.0) ---
+
+def test_run_certify_builds_argv(monkeypatch):
+    monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
+    captured = {}
+
+    def _fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        captured["cwd"] = kwargs.get("cwd")
+        return subprocess.CompletedProcess(
+            args=argv, returncode=0, stdout='{"status":"passed"}', stderr=""
+        )
+
+    with mock.patch.object(runner.subprocess, "run", _fake_run):
+        result = runner.run_certify(
+            plugin="novaseal-profile-v0", cwd="/repo", repo_root="/repo",
+            require_production=True, timeout=5,
+        )
+
+    assert captured["argv"] == [
+        "/bin/cellc", "certify", "--plugin", "novaseal-profile-v0", "--json",
+        "--repo-root", "/repo", "--require-production",
+    ]
+    assert captured["cwd"] == "/repo"
+    assert result.data == {"status": "passed"}
+
+
+def test_run_certify_report_mode_omits_require_production(monkeypatch):
+    monkeypatch.setattr(runner, "find_cellc", lambda: "/bin/cellc")
+    captured = {}
+
+    def _fake_run(argv, **kwargs):
+        captured["argv"] = argv
+        return subprocess.CompletedProcess(args=argv, returncode=0, stdout="{}", stderr="")
+
+    with mock.patch.object(runner.subprocess, "run", _fake_run):
+        runner.run_certify(report="/tmp/r.json", timeout=5)
+
+    assert "--report" in captured["argv"]
+    assert "/tmp/r.json" in captured["argv"]
+    assert "--require-production" not in captured["argv"]
+
+
+def test_runner_compiler_calls_have_no_path_param():
+    import inspect
+    assert "path" not in inspect.signature(runner.run_check).parameters
+    assert "path" not in inspect.signature(runner.run_inspect).parameters

@@ -4,49 +4,6 @@ import os
 import re
 from pathlib import Path
 
-LANGUAGE_REFERENCE = """\
-CellScript is a narrow DSL compiling .cell source to CKB ckb-vm RISC-V.
-
-Top-level declarations:
-  module <path::name>
-  const NAME: <type> = <value>
-  resource <Name> has <caps> { <field>: <type>, ... }
-  action <name>(<params>) -> <results> { ... }
-
-Resource capabilities: store, create, consume, replace, burn, relock.
-
-Cell effects (used inside `verification`):
-  create <binding> = <Resource> { ... } with_lock(<addr>)
-  consume <binding>
-  destroy <binding>
-  transition <before> -> <after>
-  require <bool-expr>, "<message>"
-  let <name> = <expr>
-
-Source qualifiers: read, protected, witness, lock_args.
-Higher-level lifecycle: std::lifecycle::transfer, std::receipt::claim,
-std::lifecycle::settle.
-
-Example:
-  module demo::fungible_token
-
-  resource Token has store, create, consume, replace {
-      amount: u64,
-      symbol: [u8; 8],
-  }
-
-  action transfer_token(token: Token, to: Address) -> next_token: Token {
-      verification
-          consume token
-          create next_token = Token { amount: token.amount, symbol: token.symbol } with_lock(to)
-  }
-"""
-
-
-def language_reference() -> str:
-    return LANGUAGE_REFERENCE
-
-
 def _repo() -> Path:
     return Path(os.environ.get("CELLSCRIPT_REPO", str(Path.home() / "CellScript")))
 
@@ -55,27 +12,48 @@ def examples_dir() -> Path:
     return _repo() / "examples"
 
 
+_NAME = re.compile(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*")
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """True when `path` resolves (symlinks followed) to somewhere under `root`."""
+    return path.resolve().is_relative_to(root.resolve())
+
+
+def _first_line(cell: Path) -> str | None:
+    try:
+        with cell.open(encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip():
+                    return line.strip()
+    except OSError:
+        return None
+    return ""
+
+
 def list_examples() -> list[dict]:
-    directory = examples_dir()
+    """Every example under examples/, named by its path relative to
+    examples/ without `.cell` (e.g. `finance/vault`)."""
+    root = examples_dir()
     out: list[dict] = []
-    for cell in sorted(directory.glob("*.cell")):
-        first = ""
-        try:
-            with cell.open(encoding="utf-8") as handle:
-                for line in handle:
-                    if line.strip():
-                        first = line.strip()
-                        break
-        except OSError:
+    for cell in sorted(root.rglob("*.cell")):
+        if not cell.is_file() or not _inside(cell, root):
             continue
-        out.append({"name": cell.stem, "summary": first})
-    return out
+        summary = _first_line(cell)
+        if summary is None:
+            continue
+        name = cell.relative_to(root).with_suffix("").as_posix()
+        out.append({"name": name, "summary": summary})
+    return sorted(out, key=lambda e: e["name"])
 
 
 def get_example(name: str) -> str:
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+    if not _NAME.fullmatch(name):
         raise ValueError(f"invalid example name: {name!r}")
-    target = examples_dir() / f"{name}.cell"
+    root = examples_dir()
+    target = root / f"{name}.cell"
+    if not _inside(target, root):
+        raise ValueError(f"example name escapes examples/: {name!r}")
     if not target.is_file():
         raise FileNotFoundError(f"no example named {name!r}")
     return target.read_text(encoding="utf-8")
