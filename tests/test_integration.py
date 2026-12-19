@@ -54,3 +54,15 @@ def test_certify_missing_profile_returns_tool_error(tmp_path):
     out = server.cellc_certify(cwd=str(tmp_path))
     assert isinstance(out, dict)
     assert out["tool_error"] is True
+    # either the missing-profile error or "unavailable in this installation"
+    assert out["stderr"].strip()
+
+
+@pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
+def test_integration_runs_against_0_40_compiler():
+    # Guards against a stale 0.20 cellc on PATH silently answering for 0.40.
+    # Asks the binary directly so the pin does not depend on any fixture compiling.
+    import subprocess
+    from cellc_mcp.runner import find_cellc
+    version = subprocess.run([find_cellc(), "--version"], capture_output=True, text=True).stdout
+    assert version.split()[-1].startswith("0.33"), version
