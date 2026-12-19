@@ -121,13 +121,23 @@ def _allowed_hosts(port: int) -> set[str]:
     return {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
 
 
+class _Duplicate(Exception):
+    pass
+
+
 def _header(headers, name: str) -> str | None:
-    # http.server's message object and plain dicts both work; names are
-    # case-insensitive in HTTP.
-    for key in headers.keys():
-        if key.lower() == name.lower():
-            return headers[key]
-    return None
+    """The single value of a header, or None if absent. Raises _Duplicate if
+    it appears twice: a browser never does that, and a first-match read of a
+    duplicated Host behind a proxy is a smuggling vector. Works for
+    http.server's message object and for plain dicts; names are
+    case-insensitive."""
+    if hasattr(headers, "get_all"):
+        values = headers.get_all(name) or []
+    else:
+        values = [v for k, v in headers.items() if k.lower() == name.lower()]
+    if len(values) > 1:
+        raise _Duplicate(name)
+    return values[0] if values else None
 
 
 def request_guard(method: str, headers, port: int) -> tuple[int, str, bytes] | None:
@@ -140,6 +150,13 @@ def request_guard(method: str, headers, port: int) -> tuple[int, str, bytes] | N
       "simple requests" a browser sends cross-site with no preflight.
     - POST needs a Content-Length in [0, MAX_BODY].
     """
+    try:
+        return _guard(method, headers, port)
+    except _Duplicate as exc:
+        return _json({"error": f"duplicate {exc} header"}, 400)
+
+
+def _guard(method: str, headers, port: int) -> tuple[int, str, bytes] | None:
     allowed = _allowed_hosts(port)
     host = (_header(headers, "Host") or "").lower()
     if host not in allowed:
@@ -155,12 +172,11 @@ def request_guard(method: str, headers, port: int) -> tuple[int, str, bytes] | N
     raw = _header(headers, "Content-Length")
     if raw is None:
         return _json({"error": "Content-Length required"}, 411)
-    try:
-        length = int(raw)
-    except ValueError:
+    # Plain ASCII digits only: int() would also take "1_4", " +5 " and
+    # non-ASCII digits.
+    if not (raw.isascii() and raw.isdigit()):
         return _json({"error": "bad Content-Length"}, 400)
-    if length < 0:
-        return _json({"error": "bad Content-Length"}, 400)
+    length = int(raw)
     if length > MAX_BODY:
         return _json({"error": "body too large"}, 413)
     return None

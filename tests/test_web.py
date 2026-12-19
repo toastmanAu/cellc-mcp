@@ -236,3 +236,21 @@ def test_live_same_origin_json_post_reaches_the_handler(live_server):
         f"Origin: http://127.0.0.1:{live_server}\r\nContent-Type: application/json\r\n"
         f"Content-Length: {len(body)}\r\n\r\n").encode() + body)
     assert b" 400 " in resp.split(b"\r\n")[0] and b"missing 'source'" in resp
+
+
+@pytest.mark.parametrize("name", ["Host", "Origin", "Content-Length"])
+def test_guard_refuses_duplicate_headers(name):
+    # A browser never sends two of these; behind a proxy, a first-match read
+    # of a duplicated Host is a smuggling vector.
+    from email.message import Message
+    headers = Message()
+    for key, value in {**_OK_POST, "Origin": "http://127.0.0.1:8765"}.items():
+        headers[key] = value
+    headers[name] = {"Host": "evil.example:8765", "Origin": "https://evil.example",
+                     "Content-Length": "5"}[name]
+    assert _guard("POST", headers)[0] == 400
+
+
+@pytest.mark.parametrize("length", ["1_4", " +5 ", "+5", "٥", "0x10"])
+def test_guard_requires_plain_decimal_content_length(length):
+    assert _guard("POST", {**_OK_POST, "Content-Length": length})[0] == 400
