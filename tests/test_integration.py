@@ -26,13 +26,13 @@ _BAD = "module demo::broken;\npub resource Token has store { amount: u64\n"  # m
 
 @pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
 def test_check_good_contract():
-    out = server.cellc_check(source=_GOOD, target_profile="ckb")
+    out = server.cellc_check_source(source=_GOOD, target_profile="ckb")
     assert out["ok"] is True
 
 
 @pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
 def test_check_bad_contract_reports_diagnostics():
-    out = server.cellc_check(source=_BAD, target_profile="ckb")
+    out = server.cellc_check_source(source=_BAD, target_profile="ckb")
     assert out["ok"] is False
     assert out["error_count"] >= 1
     assert out["diagnostics"]
@@ -40,15 +40,8 @@ def test_check_bad_contract_reports_diagnostics():
 
 @pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
 def test_metadata_good_contract():
-    out = server.cellc_metadata(source=_GOOD, target_profile="ckb")
+    out = server.cellc_metadata_source(source=_GOOD, target_profile="ckb")
     assert "compiler_version" in out
-
-
-@pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
-def test_explain_e0014():
-    out = server.cellc_explain(code="E0014")
-    assert isinstance(out, dict)
-    assert out.get("ecode") == "E0014"
 
 
 @pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")

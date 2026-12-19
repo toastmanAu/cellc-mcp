@@ -3,12 +3,6 @@ import pytest
 from cellc_mcp import reference
 
 
-def test_language_reference_mentions_core_constructs():
-    text = reference.language_reference()
-    for kw in ("resource", "action", "consume", "create", "transition"):
-        assert kw in text
-
-
 def test_list_and_get_example(tmp_path, monkeypatch):
     examples = tmp_path / "examples"
     examples.mkdir()

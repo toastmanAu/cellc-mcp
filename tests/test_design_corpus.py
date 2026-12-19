@@ -49,10 +49,10 @@ _HAS_CELLC = bool(os.environ.get("CELLC_BIN") or shutil.which("cellc"))
 def test_every_snippet_matches_its_declaration():
     for p in design.DESIGN_PATTERNS:
         if p.good_snippet:
-            r = server.cellc_check(source=p.good_snippet)
+            r = server.cellc_check_source(source=p.good_snippet)
             assert r.get("ok"), (p.id, "good_snippet must compile", r.get("diagnostics"))
         if p.bad_snippet:
-            r = server.cellc_check(source=p.bad_snippet)
+            r = server.cellc_check_source(source=p.bad_snippet)
             assert not r.get("ok"), (p.id, "bad_snippet must fail")
             msg = (r.get("diagnostics") or [{}])[0].get("message", "")
             assert p.bad_expect in msg, (p.id, "expected", p.bad_expect, "got", msg)
