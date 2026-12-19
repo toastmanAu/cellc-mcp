@@ -119,3 +119,19 @@ def test_summarize_certify_error_envelope_is_tool_error():
     assert out["tool_error"] is True
     assert out["ok"] is False
     assert "failed to read TOML" in out["stderr"]
+
+
+def test_summarize_certify_failed_run_keeps_report():
+    # 0.40 merges a failed certification's summary into the error envelope
+    # (exit 1, category+diagnostics, plus schema/checks/...). That is a
+    # report of a run that happened, not a failure to run the plugin.
+    report = {"category": "certification", "diagnostic_count": 1,
+              "diagnostics": [{"severity": "error", "message": "failed deterministic compiler checks"}],
+              "schema": "novaseal-certification-v0", "checks": [{"name": "c1", "status": "failed"}],
+              "failed_dimensions": ["compiler"], "certification_level": "none"}
+    out = fmt.summarize_certify(_result(report, exit_code=1))
+    assert out.get("tool_error") is not True
+    assert out["ok"] is False
+    assert out["failed_dimensions_count"] == 1
+    full = fmt.summarize_certify(_result(report, exit_code=1), full=True)
+    assert full["checks"] == report["checks"] and full["ok"] is False

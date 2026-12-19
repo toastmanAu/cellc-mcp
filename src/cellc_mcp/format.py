@@ -98,7 +98,13 @@ def _is_error_envelope(result: CellcResult) -> bool:
         and isinstance(data, dict)
         and "category" in data
         and isinstance(data.get("diagnostics"), list)
+        and not _REPORT_KEYS.intersection(data)
     )
+
+
+# A failed certification run merges its report into the error envelope; these
+# keys mean the plugin ran and produced one.
+_REPORT_KEYS = frozenset({"schema", "checks", "failed_dimensions", "certification_level"})
 
 
 def _envelope_error(result: CellcResult) -> dict:
@@ -118,4 +124,7 @@ def summarize_certify(result: CellcResult, *, full: bool = False) -> dict:
         return tool_error(result)
     if _is_error_envelope(result):
         return _envelope_error(result)
-    return result.data if full else _generic_summary(result.data)
+    out = dict(result.data) if full else _generic_summary(result.data)
+    if result.exit_code != 0:
+        out["ok"] = False
+    return out
