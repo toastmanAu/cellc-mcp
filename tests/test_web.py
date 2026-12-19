@@ -118,3 +118,121 @@ def test_index_has_title():
     assert status == 200
     assert ctype.startswith("text/html")
     assert b"cellc validate" in body
+
+
+# ---- request guard: cross-site requests and DNS rebinding ----
+
+_PORT = 8765
+_OK_POST = {"Host": "127.0.0.1:8765", "Content-Type": "application/json", "Content-Length": "20"}
+
+
+def _guard(method, headers):
+    return web.request_guard(method, headers, _PORT)
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:8765", "localhost:8765", "[::1]:8765", "LOCALHOST:8765"])
+def test_guard_allows_loopback_hosts(host):
+    assert _guard("GET", {"Host": host}) is None
+    assert _guard("POST", {**_OK_POST, "Host": host}) is None
+
+
+@pytest.mark.parametrize("host", ["evil.example:8765", "127.0.0.1:9999", "127.0.0.1", "", None])
+def test_guard_rejects_foreign_or_missing_host(host):
+    # DNS rebinding: an attacker's name resolving to 127.0.0.1 still sends its own Host.
+    headers = {} if host is None else {"Host": host}
+    status, _ctype, body = _guard("GET", headers)
+    assert status == 403 and b"host" in body.lower()
+
+
+@pytest.mark.parametrize("ctype", [None, "text/plain", "application/x-www-form-urlencoded", "multipart/form-data"])
+def test_guard_rejects_post_without_json_content_type(ctype):
+    # text/plain etc. are CORS "simple requests": a browser sends them cross-site
+    # with no preflight. Requiring application/json forces the preflight.
+    headers = dict(_OK_POST)
+    headers.pop("Content-Type")
+    if ctype:
+        headers["Content-Type"] = ctype
+    status, _ctype, _body = _guard("POST", headers)
+    assert status == 415
+
+
+def test_guard_accepts_json_with_charset():
+    assert _guard("POST", {**_OK_POST, "Content-Type": "application/json; charset=utf-8"}) is None
+
+
+@pytest.mark.parametrize("origin", ["https://evil.example", "http://127.0.0.1:9999", "null"])
+def test_guard_rejects_foreign_origin(origin):
+    for method in ("GET", "POST"):
+        status, _ctype, _body = _guard(method, {**_OK_POST, "Origin": origin})
+        assert status == 403
+
+
+def test_guard_allows_same_origin():
+    assert _guard("POST", {**_OK_POST, "Origin": "http://127.0.0.1:8765"}) is None
+
+
+@pytest.mark.parametrize("length,status", [(None, 411), ("-1", 400), ("abc", 400),
+                                           (str(web.MAX_BODY + 1), 413)])
+def test_guard_rejects_bad_content_length(length, status):
+    headers = dict(_OK_POST)
+    headers.pop("Content-Length")
+    if length is not None:
+        headers["Content-Length"] = length
+    assert _guard("POST", headers)[0] == status
+
+
+def test_guard_allows_body_at_the_cap():
+    assert _guard("POST", {**_OK_POST, "Content-Length": str(web.MAX_BODY)}) is None
+
+
+# ---- the guard on a real socket ----
+
+@pytest.fixture
+def live_server():
+    import threading
+    from http.server import ThreadingHTTPServer
+    server = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server.server_address[1]
+    server.shutdown()
+    server.server_close()
+
+
+def _raw(port, request: bytes, *, close_write: bool = True) -> bytes:
+    import socket
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as sock:
+        sock.sendall(request)
+        if close_write:
+            sock.shutdown(socket.SHUT_WR)
+        chunks = []
+        while chunk := sock.recv(4096):
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def test_live_cross_site_text_plain_post_is_refused(live_server):
+    body = b'{"source":"module d::x;"}'
+    resp = _raw(live_server, (
+        f"POST /api/check HTTP/1.1\r\nHost: 127.0.0.1:{live_server}\r\n"
+        f"Origin: https://evil.example\r\nContent-Type: text/plain\r\n"
+        f"Content-Length: {len(body)}\r\n\r\n").encode() + body)
+    assert resp.startswith(b"HTTP/1.0 403") or resp.startswith(b"HTTP/1.1 403")
+
+
+def test_live_get_with_negative_content_length_does_not_hang(live_server):
+    resp = _raw(live_server, (
+        f"GET /nope HTTP/1.1\r\nHost: 127.0.0.1:{live_server}\r\n"
+        "Connection: close\r\nContent-Length: -1\r\n\r\n").encode(), close_write=False)
+    # The connection stays open, as an attacker's would: read(-1) would wait
+    # for EOF forever and the client would time out instead of seeing a reply.
+    assert b" 404 " in resp.split(b"\r\n")[0]
+
+
+def test_live_same_origin_json_post_reaches_the_handler(live_server):
+    body = b'{"nope":1}'
+    resp = _raw(live_server, (
+        f"POST /api/check HTTP/1.1\r\nHost: 127.0.0.1:{live_server}\r\n"
+        f"Origin: http://127.0.0.1:{live_server}\r\nContent-Type: application/json\r\n"
+        f"Content-Length: {len(body)}\r\n\r\n").encode() + body)
+    assert b" 400 " in resp.split(b"\r\n")[0] and b"missing 'source'" in resp
