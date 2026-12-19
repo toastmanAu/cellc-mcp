@@ -63,3 +63,15 @@ def test_integration_runs_against_0_40_compiler():
     from cellc_mcp.runner import find_cellc
     version = subprocess.run([find_cellc(), "--version"], capture_output=True, text=True).stdout
     assert version.split()[-1].startswith("0.33"), version
+
+
+@pytest.mark.skipif(not _HAS_CELLC, reason="cellc not installed")
+def test_source_tools_ignore_a_manifest_above_the_temp_dir(tmp_path, monkeypatch):
+    # cellc searches parent directories for Cell.toml; a stray one above the
+    # temp dir (e.g. /tmp/Cell.toml) must not hijack the probe.
+    (tmp_path / "Cell.toml").write_text('[package]\nname = "stray"\nversion = "0.1.0"\n')
+    import tempfile
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    assert "compiler_version" in server.cellc_metadata_source(source=_GOOD)
+    assert "target_profile" in server.cellc_constraints_source(source=_GOOD)
+    assert server.cellc_check_source(source=_GOOD)["ok"] is True

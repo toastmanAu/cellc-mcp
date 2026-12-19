@@ -7,13 +7,43 @@ import pytest
 from cellc_mcp import runner
 
 
-# --- find_cellc (unchanged) ---
+# --- find_cellc ---
+
+def _fake_cellc(tmp_path, version: str) -> str:
+    fake = tmp_path / "cellc"
+    fake.write_text(f"#!/bin/sh\necho 'cellc {version}'\n")
+    fake.chmod(0o755)
+    return str(fake)
+
 
 def test_find_cellc_prefers_env(monkeypatch, tmp_path):
-    fake = tmp_path / "cellc"
-    fake.write_text("")
-    monkeypatch.setenv("CELLC_BIN", str(fake))
-    assert runner.find_cellc() == str(fake)
+    fake = _fake_cellc(tmp_path, "0.33.0-alpha.2")
+    monkeypatch.setenv("CELLC_BIN", fake)
+    assert runner.find_cellc() == fake
+
+
+@pytest.mark.parametrize("old", ["0.20.0", "0.32.9"])
+def test_find_cellc_refuses_an_older_compiler(monkeypatch, tmp_path, old):
+    # An older cellc compiles the pre-v17 language: valid source gets errors
+    # that push a model to rewrite correct code into the old syntax.
+    monkeypatch.setenv("CELLC_BIN", _fake_cellc(tmp_path, old))
+    with pytest.raises(runner.CellcUnsupported) as exc:
+        runner.find_cellc()
+    assert old in str(exc.value) and "CELLC_BIN" in str(exc.value)
+
+
+@pytest.mark.parametrize("ok", ["0.33.0-alpha.2", "0.33.0", "0.40.1", "1.0.0"])
+def test_find_cellc_accepts_supported_versions(monkeypatch, tmp_path, ok):
+    monkeypatch.setenv("CELLC_BIN", _fake_cellc(tmp_path, ok))
+    assert runner.find_cellc().endswith("cellc")
+
+
+def test_old_compiler_reaches_the_model_as_a_tool_error(monkeypatch, tmp_path):
+    from cellc_mcp import server
+    monkeypatch.setenv("CELLC_BIN", _fake_cellc(tmp_path, "0.20.0"))
+    out = server.cellc_check_source(source="module d::x;\n")
+    assert out["tool_error"] is True and "0.20.0" in out["stderr"]
+    assert "needs cellc 0.33 or newer" in out["stderr"]
 
 
 def test_find_cellc_missing_raises(monkeypatch):
